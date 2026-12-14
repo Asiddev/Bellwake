@@ -1,0 +1,36 @@
+#rank{display:flex;gap:10px;margin-top:5px;font-size:11px;font-weight:700;letter-spacing:.9px;color:var(--gold)}#xp{color:#fff}
+.hunt{cursor:pointer;pointer-events:auto;max-width:min(390px,36vw);padding-right:30px;border-left:3px solid var(--gold);background:linear-gradient(90deg,#0a1728bc,#1827368a 75%,transparent)}
+.hunt .overline{color:#ffdd89}.hunt kbd{font-size:10px;line-height:16px}#task{font-size:13px}
+#way{position:absolute;left:50%;bottom:17%;display:flex;align-items:center;gap:6px;transform:translateX(-50%);background:#14242fbb;border:1px solid #eed29888;border-radius:24px;padding:3px 11px 3px 7px;color:var(--gold);font-size:13px}
+#needle{display:block;font-size:23px;line-height:24px}
+.tag{position:absolute;transform:translate(-50%,-100%);font-size:13px;font-weight:700;color:#fff6df;background:#0f2335b8;border:1px solid #ffffff3b;padding:4px 10px;border-radius:12px;white-space:nowrap}
+.tag.main{color:#ffdc70;border-color:#f5cc68}.tag.main:after{content:'◆';position:absolute;left:50%;transform:translate(-50%,23px);font-size:18px;text-shadow:0 2px 3px #421610}
+#bagButton{position:absolute;bottom:88px;left:32px;border-radius:24px;background:var(--glass);border:1px solid var(--line);font-weight:bold;padding:9px 15px;gap:10px;color:var(--gold)}
+#people{position:absolute;top:37%;left:30px;display:grid;gap:5px;font-size:13px}
+#people div{background:#0d2a2ebf;padding:6px 10px;border-left:3px solid #7ddeb2;min-width:164px}
+#people b{float:right;color:#caffd8}
+#peerMenu,#partyAsk{background:var(--glass);position:absolute;display:grid;padding:15px;min-width:185px;gap:10px;border:1px solid var(--line);border-radius:10px;pointer-events:auto;z-index:12}
+#partyAsk{right:30px;top:35%}
+#peerMenu button,#partyAsk button,#people button{color:var(--gold);background:#24494f;border-radius:4px;padding:7px}
+.ally{pointer-events:auto;cursor:context-menu}
+#pickup{position:absolute;right:26px;bottom:22%;padding:12px 17px;background:var(--glass);border-left:3px solid currentColor;max-width:290px;border-radius:4px;font-weight:bold}
+#pickup small,.item small{display:block;font-size:12px;font-weight:500;margin:3px 0;color:#e4ebdf}
+#hotbar [data-act=fire] span{color:#ffbd76;background:radial-gradient(#a33f2c,#261411)}
+#hotbar [data-act=frost] span{color:#98e7ff;background:radial-gradient(#226c9a,#0d2036)}
+#hotbar span b:not(:empty){position:absolute;inset:2px;background:#071b30d9;font-size:19px;color:white;display:grid;place-items:center;border-radius:50%}
+#hotbar kbd{z-index:1}
+#drink{color:#ffa495;position:relative}#drink b{position:absolute;bottom:-4px;right:-2px;font-size:13px;background:#243848;padding:0 4px;border-radius:8px;color:#fff}
+dialog:has(#forge:not([hidden])),dialog:has(#bag:not([hidden])){width:min(680px,96vw)}
+dialog h3{color:#f8d9a6;font:600 15px var(--title);margin:16px 0 7px;text-align:left}
+.items{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:6px}
+.item{width:100%;text-align:left;display:flex;justify-content:flex-start;gap:10px;align-items:center;background:#0c1d28a6;padding:7px 9px;border:1px solid #daeaff22;border-radius:6px;color:var(--t);font-size:14px}
+.item i{display:grid;place-items:center;width:39px;height:39px;color:var(--t);background:#162d39;border:1px solid currentColor;border-radius:6px;font-size:24px;font-style:normal}
+.item strong{margin-left:auto;font-size:12px}
+.item:disabled{opacity:.66;cursor:default}
+.item:not([data-cmd]){cursor:default}
+.supplies,.summary{display:flex;align-items:center;justify-content:space-around;gap:12px;flex-wrap:wrap;background:#38645977;font-size:14px;padding:12px;border-radius:6px;color:#fff1c9;margin-top:15px}
+.questrow{padding:8px;text-align:left;color:#bed4cd;border-bottom:1px solid #ffffff14}
+.questrow.active,.prize{color:var(--gold)}
+#forge>.item{margin-bottom:4px}
+@media(max-width:1000px){.util{flex-wrap:wrap;max-width:89px}#hotbar{gap:0}#bagButton{bottom:58px;left:14px;padding:6px 10px}.hunt{top:105px;padding:8px 14px;max-width:32vw}#way{bottom:115px}}
+@media(max-width:700px){#hotbar{width:96%;justify-content:center}#hotbar button{width:16%;font-size:10px}.util{bottom:95px}#bagButton{bottom:143px}.hunt{top:120px;max-width:44vw}.hunt h2{font-size:13px}.overline{letter-spacing:1px}#people{top:48%}#pickup{bottom:34%}}

@@ -1,0 +1,8 @@
+node_modules
+dist
+.work
+.env*
+.git
+logs
+screenshots
+*.zip

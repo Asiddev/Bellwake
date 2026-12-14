@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#102625" />
+    <title>Bellwake • The Verdant Reach</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23f9cd75' d='M16 0L29 16 16 32 3 16Z'/%3E%3Cpath fill='%23205456' d='M16 6L23 16 16 26 9 16Z'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <canvas id="world" aria-label="Bellwake adventure in the Verdant Reach"></canvas>
+    <div id="entry" hidden>
+      <div class="wordmark"><small>✦ &nbsp; THE VERDANT REACH &nbsp; ✦</small><h1>Bellwake</h1><div>◆</div></div>
+      <form id="loginForm" class="paper" autocomplete="off">
+        <h2>Welcome, traveler</h2>
+        <p>Local demo account · Use made-up credentials. Your character choices stay in this browser.</p>
+        <label>Email<input id="accountEmail" placeholder="hero@example.test" maxlength="120" required autocomplete="off"></label>
+        <label>Password<input id="accountPass" type="password" placeholder="Demo password" maxlength="128" required autocomplete="new-password"></label>
+        <div id="authMessage" role="status"></div>
+        <button class="gold" id="createAccount">Create account</button>
+        <button id="signIn">Sign in</button>
+        <button id="guest" type="button">Play as guest</button>
+      </form>
+      <form id="makeHero" class="paper" hidden>
+        <h2>Create character</h2><div id="startPlace"></div>
+        <label>Name<input id="heroName" required maxlength="16" pattern="[a-zA-Z0-9 _\-]+" autocomplete="off"></label>
+        <h3>Faction</h3><div class="row"><button type="button" class="selected">Human alliance</button><button disabled>Iron Legion · AI</button></div>
+        <h3>Appearance</h3>
+        <div class="row"><button type="button" data-choice="skin" data-v="0">Voyager</button><button type="button" data-choice="skin" data-v="1">Ranger</button><button type="button" data-choice="skin" data-v="2">Warden</button></div>
+        <h3>Class</h3>
+        <div class="row roles"><button type="button" data-choice="job" data-v="1">Warrior</button><button type="button" data-choice="job" data-v="0">Mage</button><button disabled>Hunter</button><button disabled>Priest</button><button disabled>Rogue</button><button disabled>Druid</button><button disabled>Paladin</button><button disabled>Warlock</button><button disabled>Shaman</button></div>
+        <p id="bio"></p><button id="play" class="gold">Enter world</button><button type="button" id="backLogin">Back</button>
+      </form>
+    </div>
+    <div id="overlay">
+      <div id="score" hidden></div><div id="experience"><div></div></div>
+      <button id="battleKey">Skyreach Crossing <kbd>Enter</kbd></button>
+      <div class="profile">
+        <button id="profile" class="emblem" title="Change name and adventurer" aria-label="Adventurer">
+          <i data-lucide="feather"></i>
+        </button>
+        <div class="vitals">
+          <div class="name"><b id="name">Rowan</b><span id="life">100 / 100</span></div>
+          <div class="bar"><div id="hp"></div></div>
+          <div class="bar breath"><div id="stamina"></div></div><div id="rank"><span id="level"></span><span id="xp"></span></div>
+        </div>
+      </div>
+      <div id="north">
+        <canvas id="compass" width="800" height="98"></canvas>
+        <div id="location">Verdant Reach</div>
+      </div>
+      <div id="social">
+        <button id="party" class="pill" title="Private realm">
+          <i data-lucide="users"></i><span id="count">1 / 100</span><em></em><i data-lucide="plus"></i>
+        </button>
+        <button id="mini" aria-label="Open map">
+          <canvas id="radar" width="320" height="320"></canvas><strong>N</strong><kbd>M</kbd>
+        </button>
+      </div>
+      <div class="hunt">
+        <div class="overline"><i data-lucide="scroll-text"></i> Quest journal <kbd>J</kbd></div>
+        <h2 id="huntTitle">The Walking Grove</h2>
+        <div id="task">Defeat Orrun</div><button id="findQuest">Show on map <kbd>M</kbd></button>
+      </div>
+      <div id="way"><span id="needle">➤</span><b id="range"></b></div><div id="tags"></div><div id="people"></div>
+<div id="partyAsk" hidden><div id="question"></div><button id="accept">Accept</button><button id="reject">Decline</button></div>
+<div id="peerMenu" hidden><b id="peerName"></b><button id="requestGroup">Invite / request to join</button><button id="dismiss">Cancel</button></div>
+<div id="targetFrame" hidden></div><div id="casting" hidden></div><div id="floatNum" hidden></div>
+<button id="hallButton">Adventurers’ hall <kbd>K</kbd></button><div id="pickup" hidden></div><div id="boss" hidden>
+        <small id="subtitle"></small>
+        <h1 id="bossname"></h1>
+        <div class="bar"><div id="bossbar"></div></div>
+        <div id="remaining"></div>
+      </div>
+      <div id="danger"></div>
+      <div id="toast" role="status"></div>
+      <div id="prompt" hidden><kbd>E</kbd> Open chest</div>
+      <button id="bagButton"><i data-lucide="backpack"></i>Gear <kbd>B</kbd></button><div id="loot">
+        <span><i data-lucide="coins"></i><b id="gold">0</b></span
+        ><em></em><span><i data-lucide="treasure"></i><b id="found">0 / 7</b></span>
+      </div>
+      <div id="hotbar">
+        <button data-act="strike">
+          <span><i data-lucide="sword"></i><kbd>LMB</kbd></span
+          >Strike
+        </button>
+        <button data-act="throw">
+          <span><i data-lucide="disc"></i><kbd>4</kbd></span
+          >Throw
+        </button>
+        <button data-act="fire"><span><i data-lucide="flame"></i><kbd>1</kbd><b id="fireCD"></b></span><strong id="spellOne">Fireburst</strong></button>
+<button data-act="frost"><span><i data-lucide="snowflake"></i><kbd>2</kbd><b id="frostCD"></b></span><strong id="spellTwo">Frost</strong></button>
+<button id="rush" hidden><span><i data-lucide="swords"></i><kbd>3</kbd><b id="chargeCD"></b></span>Charge</button>
+<button data-act="dodge">
+          <span><i data-lucide="wind"></i><kbd>Shift</kbd></span
+          >Dodge
+        </button>
+        <button data-act="jump">
+          <span><i data-lucide="bird"></i><kbd>Space</kbd></span
+          >Jump / Glide
+        </button>
+      </div>
+      <div class="util">
+<button id="drink" aria-label="Drink flask" title="Healing flask (F)"><i data-lucide="flask-round"></i><b id="potions"></b></button>
+<button id="home" aria-label="Recall to town" title="Recall to town (T)"><i data-lucide="house"></i></button>
+        <button id="audio" aria-label="Toggle sound" title="Toggle sound">
+          <i data-lucide="volume-2"></i>
+        </button>
+        <button id="help" aria-label="Controls and settings" title="Help and settings (Esc)">
+          <i data-lucide="settings"></i>
+        </button>
+      </div>
+      <div id="hurt"></div>
+      <div id="death" hidden>
+        <h1>Fallen in battle</h1>
+        <span id="respawn"></span>
+      </div>
+    </div>
+    <dialog id="sheet">
+      <button id="close" aria-label="Close"><i data-lucide="x"></i></button>
+      <div class="brand">✧ &nbsp; B E L L W A K E &nbsp; ✧</div>
+      <section id="vendor" hidden></section><section id="hall" hidden></section><section id="quest" hidden></section><section id="bag" hidden></section><section id="forge" hidden></section>
+<section id="realm" hidden>
+        <h1>Private realm</h1>
+        <div class="tabs">
+          <button data-tab="invite">Invite</button><button data-tab="join">Join</button
+          ><button data-tab="host">Host</button>
+        </div>
+        <div id="invite" hidden>
+          <p>Share the link and password with your party. Up to 100 adventurers can fight together.</p>
+          <label>Realm code <input id="code" readonly /></label>
+          <label>Password <input id="sharePass" type="password" readonly /></label>
+          <button id="reveal" class="textButton">Show password</button>
+          <button id="copy" class="primary">Copy invite link</button>
+          <button id="rehearse" hidden>Rehearse with 99 bots</button>
+        </div>
+        <form id="join" hidden>
+          <label
+            >Realm code or invite link<input
+              id="joinCode"
+              required
+              maxlength="512"
+              placeholder="Paste a realm code"
+          /></label>
+          <label
+            >Password<input
+              id="joinPass"
+              required
+              type="password"
+              minlength="6"
+              maxlength="96"
+              autocomplete="off"
+          /></label>
+          <button class="primary">Join realm</button>
+        </form>
+        <form id="host" hidden>
+          <label id="keyLabel" hidden
+            >Host key<input id="hostKey" type="password" autocomplete="off"
+          /></label>
+          <label
+            >Set a password<input
+              id="hostPass"
+              type="password"
+              required
+              minlength="6"
+              maxlength="96"
+              placeholder="At least 6 characters"
+              autocomplete="off"
+          /></label>
+          <button class="primary">Create realm</button>
+        </form>
+        <small id="scope"></small>
+      </section>
+      <section id="character" hidden>
+        <h1>Create a human</h1>
+        <form id="details">
+          <label
+            >Display name<input
+              id="username"
+              maxlength="16"
+              required
+              pattern="[A-Za-z0-9 _\-]+"
+              placeholder="Rowan"
+          /></label>
+          <div id="looks">
+            <button type="button">Voyager</button><button type="button">Ranger</button
+            ><button type="button">Warden</button>
+          </div>
+          <label>Class<select id="jobSelect"><option value="0">Mage · Frostbolt / Fireburst</option><option value="1">Warrior · Sunder / Bulwark / Charge</option></select></label><small>Change class in Bellhaven. Press K to learn talents.</small>
+          <button class="primary">Save adventurer</button>
+        </form>
+      </section>
+      <section id="atlas" hidden>
+        <h1>Verdant Reach</h1>
+        <canvas id="map" width="800" height="800"></canvas>
+        <div id="legend"><span>▲ You</span><span>◆ Titan</span><span>▣ Chest</span><span>● Ally</span></div>
+      </section>
+      <section id="guide" hidden>
+        <h1>Field guide</h1>
+        <p>
+          Visit Mira in the square. Press E at a crop bed, a chest, a cave or the forge. Right-click a player to group or an enemy to auto-attack. Tab cycles targets. Hold both mouse buttons to run. Gold is split across the party. Nearby allies roll personal loot. Hold 4 to throw. Press Enter to join or leave a battleground.
+        </p>
+        <dl>
+          <dt>Gear · quests</dt><dd>B · L</dd><dt>Face objective · town</dt><dd>G · T</dd><dt>Character · hall</dt><dd>C · K / N</dd><dt>Spells · Charge · flask</dt><dd>1 / 2 · 3 · F</dd><dt>Mount · epic mount</dt><dd>V · U</dd><dt>Turn · strafe</dt><dd>A D · Q E or RMB + A D</dd><dt>Auto-run · loot</dt><dd>Y · E</dd><dt>Walk · sprint</dt>
+          <dd>W A S D · R</dd>
+          <dt>Orbit · steer</dt>
+          <dd>Drag left · right</dd>
+          <dt>Zoom · focus foe</dt>
+          <dd>Wheel · Tab</dd>
+          <dt>Strike · throw</dt>
+          <dd>Left click · 4</dd>
+          <dt>Jump · glide</dt>
+          <dd>Space · hold</dd>
+          <dt>Dodge · open</dt>
+          <dd>Shift · E</dd>
+          <dt>Map · realm</dt>
+          <dd>M · O</dd>
+          <dt>Hide HUD · guide</dt>
+          <dd>Alt Z · Esc</dd>
+        </dl>
+        <label
+          >Graphics
+          <select id="quality">
+            <option value="1">High</option>
+            <option value="0">Performance</option>
+          </select></label
+        >
+        <button id="fullscreen" type="button" class="textButton">Toggle fullscreen</button>
+        <button id="resume" class="primary">Return to the vale</button><button id="exitGame" class="textButton">Exit game · End this session</button>
+      </section>
+      <div id="notice" role="status"></div>
+    </dialog>
+    <div id="loading">
+      <div class="sun">✧</div>
+      <h1>Bellwake</h1>
+      <span id="progress">Entering the Verdant Reach</span>
+    </div>
+    <script type="module" src="/client/boot.ts"></script>
+  </body>
+</html>

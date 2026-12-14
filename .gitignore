@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.work/
+.env*
+logs/
+
+Bellwake.zip

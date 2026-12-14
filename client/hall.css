@@ -1,0 +1,15 @@
+dialog:has(#hall:not([hidden])){width:min(650px,94vw)}
+#hall .nav,.trade,.hr{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:center;margin:12px 0}
+#hall .hr{justify-content:space-between;text-align:left;padding:9px;background:#0f202b94;border-left:2px solid var(--gold)}
+.hr small{display:block;margin-top:4px}
+#hall button,#hallButton{padding:8px 12px;gap:8px;color:var(--gold);font-size:14px;border:1px solid #ffffff3b;border-radius:6px;background:#304c51}
+#hall button:disabled{opacity:.54;cursor:default}
+#hall .nav:first-of-type button:disabled{color:#152835;background:#ecd399;opacity:1}
+#hall .trade select{width:31%;margin:0}#hall .trade input{width:82px;margin:0}
+#hallButton{position:absolute;bottom:135px;left:32px;border-radius:19px;background:var(--glass)}
+#targetFrame,#casting{position:absolute;left:50%;transform:translateX(-50%);font-size:14px;text-align:center;background:linear-gradient(to right,#8b342cc9 var(--life),#172536cf var(--life));border:1px solid var(--line);padding:5px 15px;border-radius:6px}
+#targetFrame{top:17%;min-width:210px}#casting{bottom:22%;background:linear-gradient(to right,#966922cc var(--life),#192c36cf var(--life))}
+#floatNum{position:absolute;left:54%;top:43%;font:bold 34px Georgia;text-shadow:2px 2px 3px #16131a}
+#rush span{background:radial-gradient(#985731,#361b12);color:#ffe0ae}
+@media(max-width:1000px){#hallButton{bottom:99px;left:14px;font-size:12px}#hotbar button{width:61px}}
+@media(max-width:760px){#hallButton{bottom:191px}#hotbar button{width:14%;font-size:10px}}
