@@ -57,7 +57,7 @@ export function cavesAndWilds(scene:T.Scene){
   piece(g,new T.CircleGeometry(1.96,36),new T.MeshBasicMaterial({color:0x84ecff,side:T.BackSide,transparent:true,opacity:.65}),0,1.6,16.7)
   return g
  })
- const life=new Map<number,{group:T.Group,flash:T.Mesh,mixer:T.AnimationMixer,walk:T.AnimationAction,attack:T.AnimationAction,attacking:boolean,bar:T.Mesh}>()
+ const life=new Map<number,{group:T.Group,flash:T.Mesh,mixer:T.AnimationMixer,walk:T.AnimationAction,attack:T.AnimationAction,attacking:boolean,bar:T.Mesh,fx:number,fz:number,tx:number,tz:number,fy:number,ty:number,t0:number,t1:number}>()
  function create(n:number){
   const k=dens[n][2],variant=hunts[k-5],asset=wild[k===10?3:k===11?0:variant?.model??(k===4?2:k)],src=clone(asset.src)
   const group=new T.Group();scene.add(group)
@@ -82,18 +82,34 @@ export function cavesAndWilds(scene:T.Scene){
   flash.scale.setScalar(k>=10?7:k===3?10:k===4?8:variant?.radius??(k>=3?5:2.65))
   const bar=piece(group,cube,glow(0xff634e),0,Math.min(7,size.y*scale+src.position.y*.5+1.13),0,1.67,.075,.06)
   piece(bar,cube,glow(0x231b27),0,0,-.7,1.04,1.6,.25)
-  const state={group,flash,mixer,walk,attack,attacking:false,bar};life.set(n,state);return state
+  const state={group,flash,mixer,walk,attack,attacking:false,bar,fx:dens[n][0],fz:dens[n][1],tx:dens[n][0],tz:dens[n][1],fy:0,ty:0,t0:0,t1:0.1};life.set(n,state);return state
  }
+ let lastMobs:Mob[]=[],lastT=0,mobClock=0
  return (mobs:Mob[],p:T.Vector3,cam:T.Camera,dt:number)=>{
+  mobClock+=dt
   const zone=region(p)
   outer.visible=!zone;rooms.forEach((g,i)=>g.visible=zone===i+1)
+  if(lastMobs!==mobs){
+   lastMobs=mobs
+   const span=Math.max(0.032,Math.min(0.14,mobClock-(lastT||mobClock-0.05)))
+   lastT=mobClock
+   for(const [n,x,z,,yaw] of mobs){
+    const m=life.get(n)||create(n)
+    const u=Math.min(1,Math.max(0,(mobClock-m.t0)/Math.max(0.001,m.t1-m.t0)))
+    const cx=m.fx+(m.tx-m.fx)*u,cz=m.fz+(m.tz-m.fz)*u
+    if(Math.hypot(cx-x,cz-z)>6){m.fx=m.tx=x;m.fz=m.tz=z;m.fy=m.ty=yaw}
+    else{m.fx=cx;m.fz=cz;m.fy=m.fy+Math.atan2(Math.sin(m.ty-m.fy),Math.cos(m.ty-m.fy))*u;m.tx=x;m.tz=z;m.ty=yaw}
+    m.t0=mobClock;m.t1=mobClock+span
+   }
+  }
   for(const m of life.values())m.group.visible=false
-  for(const [n,x,z,hp,yaw,w,max] of mobs){
+  for(const [n,,,hp,,w,max] of mobs){
    const m=life.get(n)||create(n),g=m.group
    g.visible=true
-   const pos=v(x,ground(x,z),z)
-   g.position.lerp(pos,g.position.distanceTo(pos)>6?1:1-Math.exp(-dt*13))
-   g.rotation.y=yaw
+   const u=Math.min(1.06,Math.max(0,(mobClock-m.t0)/Math.max(0.001,m.t1-m.t0)))
+   const ix=m.fx+(m.tx-m.fx)*u,iz=m.fz+(m.tz-m.fz)*u
+   g.position.set(ix,ground(ix,iz),iz)
+   g.rotation.y=m.fy+Math.atan2(Math.sin(m.ty-m.fy),Math.cos(m.ty-m.fy))*Math.min(1,u)
    const attack=w>0
    if(attack!==m.attacking){(attack?m.walk:m.attack).fadeOut(.14);(attack?m.attack:m.walk).reset().fadeIn(.1).play();m.attacking=attack}
    m.mixer.update(w<0?0:dt)

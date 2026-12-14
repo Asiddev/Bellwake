@@ -128,6 +128,10 @@ let room: Room<any, any> | undefined,
   pending: Input[] = [],
   owner = false
 let body = start(),
+  prevBody = start(),
+  recon = { x: 0, y: 0, z: 0 },
+  contextLost = false,
+  lastHudMap = 0,
   snap: Snap = {
     body: start(),
     ack: 0,
@@ -197,11 +201,20 @@ function show(id: string) {
   if (!sheet.open) sheet.showModal()
 }
 function close() {
-  if (connected) sheet.close()
+  if (!entry) sheet.close()
 }
 sheet.oncancel = (e) => {
-  if (!connected) e.preventDefault()
+  if (entry) e.preventDefault()
 }
+surface.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault()
+  contextLost = true
+  toast('Graphics paused · restoring…', 5)
+})
+surface.addEventListener('webglcontextrestored', () => {
+  contextLost = false
+  toast('Graphics restored', 2)
+})
 $('close').onclick = close
 $('resume').onclick = close
 $('rehearse').onclick = () => {
@@ -380,6 +393,8 @@ async function connect(code: string, pw: string, hostKey = '') {
     seq = 0
     pending = []
     body = start()
+    prevBody = { ...body }
+    recon = { x: 0, y: 0, z: 0 }
     snap.peers = []
     snap.stats.mask = 0
     snap.stats.down = 0
@@ -396,9 +411,17 @@ async function connect(code: string, pw: string, hostKey = '') {
     next.onMessage('s', (s: Snap) => {
       if (room !== next) return
       snap = s
+      const oldX = body.x + recon.x, oldY = body.y + recon.y, oldZ = body.z + recon.z
       pending = pending.filter((i) => i[0] > s.ack)
       body = { ...s.body }
       if (!s.stats.down) for (const i of pending) move(body, i, physics)
+      const errX = oldX - body.x, errY = oldY - body.y, errZ = oldZ - body.z
+      if (Math.hypot(errX, errZ) < 4) {
+        recon.x = errX; recon.y = errY; recon.z = errZ
+      } else {
+        recon.x = recon.y = recon.z = 0
+      }
+      prevBody = { ...body }
       s.bosses.forEach((b, i) => {
         if (b.active && b.clock < 0 && lastB[i] > 0 && dist(body, sites[i]) < 43) {
           shake = 0.21
@@ -431,7 +454,7 @@ async function connect(code: string, pw: string, hostKey = '') {
       tone(588,.53,.18,880)
     })
     next.onMessage('warp',b=>{
-     body={...b};pending=[];lock=false;target.select(-1);heading=yaw=b.yaw;clear();casting=0;fly=-1
+     body={...b};prevBody={...b};recon={x:0,y:0,z:0};pending=[];lock=false;target.select(-1);heading=yaw=b.yaw;clear();casting=0;fly=-1
      tone(310,.54,.15,957)
     })
     next.onMessage('hurt', () => {
@@ -570,15 +593,22 @@ $('battleKey').onclick=battle
 window.addEventListener('keydown', (e) => {
   if(entry)return
   if (sheet.open) {
-    if(e.code==='KeyK'&&!$('hall').hidden&&!(e.target instanceof HTMLInputElement))close()
-    if (e.code === 'KeyM' && !$('atlas').hidden||e.code==='KeyB'&&!$('bag').hidden||e.code==='KeyJ'&&!$('quest').hidden) close()
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+    if (
+      (e.code === 'KeyK' || e.code === 'KeyP' || e.code === 'KeyN') && !$('hall').hidden ||
+      e.code === 'KeyM' && !$('atlas').hidden ||
+      (e.code === 'KeyB' || e.code === 'KeyI' || e.code === 'KeyC') && !$('bag').hidden ||
+      (e.code === 'KeyJ' || e.code === 'KeyL') && !$('quest').hidden ||
+      e.code === 'KeyO' && !$('realm').hidden
+    ) close()
     return
   }
   if (e.repeat) return
   if (['Space', 'Tab', 'ShiftLeft', 'Escape'].includes(e.code)) e.preventDefault()
   keys.add(e.code)
   pressed.add(e.code)
-  if(e.code==='Enter'||e.code==='KeyH')battle()
+  if(e.code==='Enter')battle()
+  if(e.code==='KeyH'){hidden=!hidden;$('overlay').hidden=hidden}
   if(e.code==='KeyB'||e.code==='KeyI')show('bag')
   if(e.code==='KeyL')show('quest')
   if(e.code==='KeyO')show('realm')
@@ -674,7 +704,9 @@ surface.onwheel = (e) => {
 }
 const down = (k: string) => keys.has(k)
 function tick() {
-  if (!connected || snap.stats.down || pending.length > 15) return
+  if (!connected || snap.stats.down) return
+  if (pending.length > 32) pending.splice(0, pending.length - 16)
+  prevBody = { ...body }
   const tracking=target.current(snap)
   if(lock&&tracking&&!dragging)heading=yaw=Math.atan2(tracking.x-body.x,body.z-tracking.z)
   if(!tracking){lock=false;autoStrike=false}
@@ -683,9 +715,7 @@ function tick() {
   const turnKeys=+down('KeyD')-+down('KeyA')
   const strafe=right||lock||down('AltLeft')
   const s = (strafe?turnKeys:0)+ +down('KeyX')- +down('KeyZ')+ +down('KeyE')- +down('KeyQ')
-  if(!strafe&&turnKeys)heading+=turnKeys*2.87*DT
   if(right)heading=yaw
-  if(!orbit&&!right&&(f||s||turnKeys||lock))yaw=approach(yaw,heading,.31)
   const x = Math.sin(heading) * f + Math.cos(heading) * s,
     z = -Math.cos(heading) * f + Math.sin(heading) * s
   const direction = heading
@@ -753,7 +783,6 @@ function ui() {
   $('hp').style.width = st.hp/max*100 + '%'
   $('pickup').hidden=clock>pickupUntil
   if(sheet.open){panels(snap);hall.render(snap)}
-  $('stamina').style.width = body.stamina + '%'
   $('found').textContent = st.mask.toString(2).replaceAll('0', '').length + ' / ' + chests.length
   $('count').textContent = snap.bots ? '1 + 99 bots' : snap.count + ' / 100'
   $('gold').textContent = String(st.gold)
@@ -792,29 +821,50 @@ function ui() {
   adventureHud(snap,yaw,camera)
   target.draw(snap,body,autoStrike)
   hudSkills()
-  drawMap(canvas('radar'), body, bs, st.mask, snap.peers,false,route(snap))
-  if (sheet.open && !$('atlas').hidden) drawMap(canvas('map'), body, bs, st.mask,snap.peers,true,route(snap))
-  if (enemy < 0) compass(canvas('compass'), yaw, body, bs)
+  if (clock - lastHudMap >= 0.065) {
+    lastHudMap = clock
+    drawMap(canvas('radar'), body, bs, st.mask, snap.peers,false,route(snap))
+    if (sheet.open && !$('atlas').hidden) drawMap(canvas('map'), body, bs, st.mask,snap.peers,true,route(snap))
+    if (enemy < 0) compass(canvas('compass'), yaw, body, bs)
+  }
 }
 let prev = performance.now(),
   acc = 0
 function render(now: number) {
+  requestAnimationFrame(render)
+  if (contextLost) return
+  try {
   const dt = Math.max(0, Math.min((now - prev) / 1000, 0.12))
   prev = now
   clock += dt
   acc += dt
   casting -= dt
+  if (!entry && connected && !sheet.open && !snap.stats.down) {
+    const turnKeys = +down('KeyD') - +down('KeyA')
+    const strafe = right || lock || down('AltLeft')
+    if (!strafe && turnKeys) heading += turnKeys * 2.87 * dt
+    const f = +(down('KeyW') || (right && drag > 80 && mouseBoth) || autoRun) - +down('KeyS')
+    const s = (strafe ? turnKeys : 0) + +down('KeyX') - +down('KeyZ') + +down('KeyE') - +down('KeyQ')
+    if (!orbit && !right && (f || s || turnKeys || lock)) yaw = approach(yaw, heading, 1 - Math.exp(-dt * 12))
+  }
   while (acc >= DT) {
     tick()
     acc -= DT
   }
-  const dest = v(body.x, body.y, body.z),
+  const decay = Math.exp(-dt * 16)
+  recon.x *= decay; recon.y *= decay; recon.z *= decay
+  const alpha = clamp(acc / DT, 0, 1)
+  const dest = v(
+    prevBody.x + (body.x - prevBody.x) * alpha + recon.x,
+    prevBody.y + (body.y - prevBody.y) * alpha + recon.y,
+    prevBody.z + (body.z - prevBody.z) * alpha + recon.z,
+  ),
     p = avatar.pivot.position
-  if (p.distanceTo(dest) > 4) p.copy(dest)
-  else p.lerp(dest, 1 - Math.exp(-dt * 27))
+  p.copy(dest)
   const state = snap.stats.down ? 5 : body.dash ? 4 : body.glide ? 3 : body.run ? 1 : 0
   avatar.equip(snap.stats.gear)
-  avatar.step(dt, state, body.yaw, Math.abs(body.vy) > 0.5,body.riding)
+  const visYaw = body.dash || body.rush ? body.yaw : heading
+  avatar.step(dt, state, visYaw, Math.abs(body.vy) > 0.5,body.riding)
   const near = sites.reduce((r, s, i) => (snap.bosses[i].hp ? Math.min(r, dist(body, s)) : r), 999)
   raidCam += (clamp((42 - near) / 30, 0, 1) - raidCam) * (1 - Math.exp(-dt * 3))
   const pitch = tilt - raidCam * 0.21
@@ -871,7 +921,9 @@ function render(now: number) {
     battlefield(snap,clock)
   }
   drawScene(scene,high)
-  requestAnimationFrame(render)
+  } catch (err) {
+    console.error('Render error:', err)
+  }
 }
 const requested = new URLSearchParams(location.search).get('realm')
 const locked = (await config).locked

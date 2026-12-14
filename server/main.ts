@@ -51,11 +51,14 @@ const makePlayer = (id: number, c: Pick<Client, 'send'>, name: string, skin: num
   skin,
   name,
   queue: [] as Input[],
+  lastInput: null as Input | null,
+  staleTicks: 0,
   ack: 0,
   action: null as Action | null,
+  actions: [] as Action[],
   team:0,nextInvite:0, invite:undefined as {from:number,expires:number,request:boolean}|undefined,cds:[0,0,0], instance:0,focus:-1,viewing:false,boardAt:0,
  drops:[] as {id:number,item:number,x:number,z:number,until:number,instance:number}[],
- stats: { ...novice(),hp: 100, gold: 0, mask: 0, kills: 0, down: 0 } as Stats,
+ stats: { ...novice(),hp: 100, gold: 25, mask: 0, kills: 0, down: 0 } as Stats,
   attack: 0,
   regen: 0,sunder:0,expose:0,
   last: 0,
@@ -65,7 +68,7 @@ const makePlayer = (id: number, c: Pick<Client, 'send'>, name: string, skin: num
 export type Player = ReturnType<typeof makePlayer>
 class Vale extends Room {
   maxClients = LIMIT
-  maxMessagesPerSecond = 65
+  maxMessagesPerSecond = 240
   people = new Map<string, Player>()
   adventure=new Adventure(this.people)
  hall=new Hall(this.people)
@@ -137,13 +140,16 @@ class Vale extends Room {
       const p = this.people.get(c.sessionId)
       if (p && valid(i) && i[0] > p.last) {
         p.last = i[0]
-        if (p.queue.length > 4) p.queue.shift()
+        if (p.queue.length > 12) p.queue.shift()
         p.queue.push(i)
       }
     })
     this.onMessage('a', (c, a) => {
       const p = this.people.get(c.sessionId)
-      if (p && (a === 'strike' || a === 'throw' || a === 'open'||a==='fire'||a==='frost')) p.action = a
+      if (p && (a === 'strike' || a === 'throw' || a === 'open'||a==='fire'||a==='frost')) {
+        if (p.actions.length < 4) p.actions.push(a)
+        p.action = a
+      }
     })
     this.onMessage('look', (c, v) => {
       const p = this.people.get(c.sessionId)
@@ -302,7 +308,11 @@ class Vale extends Room {
       if(!p.instance&&p.sunder&&!--p.sunder)p.expose=0
       if (p.attack > 0) p.attack--
       const i = p.stats.side===1?this.crossing.steer(p):p.id < 0 ? this.steerBot(p, humans[0]) : p.queue.shift()
-      if (i) p.ack = i[0]
+      if (i) {
+        p.ack = i[0]
+        p.lastInput = i
+        p.staleTicks = 0
+      }
       if (p.stats.down) {
         if (!--p.stats.down) {
           if(p.instance===-1){this.crossing.spawn(p);continue}
@@ -311,16 +321,33 @@ class Vale extends Room {
           p.stats.hp = bonuses(p.stats).life
         }
       } else {
-        if (i) move(p.body, i, this.world)
-        else if ((p.body.dash || p.body.cast || p.body.rush || p.body.vy || p.body.cool || p.body.stamina < 100 || p.body.run))
+        if (i) {
+          move(p.body, i, this.world)
+          // Drain extra burst input smoothly if network packets clumped.
+          if (p.queue.length > 4) {
+            const extra = p.queue.shift()!
+            p.ack = extra[0]
+            p.lastInput = extra
+            move(p.body, extra, this.world)
+          }
+        } else if (p.id > 0 && p.lastInput && p.staleTicks < 3 && p.body.run) {
+          // Carry movement forward briefly across 1-2 ticks of network jitter instead of slamming brakes.
+          p.staleTicks++
+          const carry: Input = [p.ack, p.lastInput[1], p.lastInput[2], p.lastInput[3], false, p.lastInput[5], false, p.lastInput[7]]
+          move(p.body, carry, this.world)
+        } else if ((p.body.dash || p.body.cast || p.body.rush || p.body.vy || p.body.cool || p.body.stamina < 100 || p.body.run))
           move(p.body, [0, 0, 0, p.body.yaw, false, false, false, false], this.world)
-        if (p.action) this.use(p, p.action)
+        if (p.actions.length) {
+          for (const act of p.actions.splice(0, 2)) this.use(p, act)
+        } else if (p.action) this.use(p, p.action)
         if (--p.regen <= 0 && this.ticks % HZ === 0) p.stats.hp = Math.min(bonuses(p.stats).life, p.stats.hp + 4)
       }
       p.action = null
     }
     for (let j = 0; j < this.bosses.length; j++) this.monster(j, all)
-    if (this.ticks % 3) return
+    // Send full 30 Hz snapshots for normal sessions; scale to 15/10 Hz in huge 50-100 player raids.
+    const cadence = humans.length > 40 ? 3 : humans.length > 15 ? 2 : 1
+    if (this.ticks % cadence) return
     // Bounded to 99 other players. Keep all participants in a shared fight visible.
     const poses: Peer[] = all.map(({ id, body: b, attack, stats, throwAt }) => [
       id,

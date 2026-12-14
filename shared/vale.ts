@@ -111,9 +111,35 @@ export function collision() {
   for (const a of sites) post(a.x, a.z, a.r * 0.65, 9)
   const body = w.createCollider(R.ColliderDesc.capsule(0.53, 0.33))
   const controller = w.createCharacterController(0.015)
+  controller.enableAutostep(0.55, 0.25, true)
+  controller.enableSnapToGround(0.35)
   w.step()
+  const statics: { x: number; z: number; r: number; top: number }[] = [
+    ...trees.map((t) => ({ x: t.x, z: t.z, r: t.s * 0.052, top: ground(t.x, t.z) + t.s * 0.7 })),
+    ...sites.map((a) => ({ x: a.x, z: a.z, r: a.r * 0.65, top: ground(a.x, a.z) + 9 })),
+    { x: 0, z: 94, r: 2.4, top: ground(0, 94) + 2 },
+    { x: -72, z: -51, r: 1.5, top: ground(-72, -51) + 19 },
+  ]
   return {
     move(p: Body, dx: number, dz: number) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) {
+        Object.assign(p, spawn, { y: ground(spawn.x, spawn.z), vx: 0, vy: 0, vz: 0 })
+      }
+      if (!Number.isFinite(dx) || !Number.isFinite(dz)) return
+      // Push out cleanly if a jump or warp landed inside a cylindrical collider.
+      for (const s of statics) {
+        if (p.y > s.top + 0.1) continue
+        const ox = p.x - s.x,
+          oz = p.z - s.z,
+          d = Math.hypot(ox, oz),
+          min = s.r + 0.34
+        if (d < min - 0.03) {
+          const nx = d > 0.001 ? ox / d : 0,
+            nz = d > 0.001 ? oz / d : 1
+          p.x = s.x + nx * min
+          p.z = s.z + nz * min
+        }
+      }
       body.setTranslation({ x: p.x, y: p.y + 0.9, z: p.z })
       controller.computeColliderMovement(body, { x: dx, y: 0, z: dz })
       const v = controller.computedMovement()

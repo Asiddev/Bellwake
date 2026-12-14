@@ -113,15 +113,18 @@ export function drawMap(
   ctx.fill()
   ctx.restore()
 }
+let compassGrad: CanvasGradient | undefined
 export function compass(canvas: HTMLCanvasElement, yaw: number, p: Body, bs: Boss[]) {
   const ctx = canvas.getContext('2d')!
   ctx.clearRect(0, 0, 800, 98)
-  const grad = ctx.createLinearGradient(0, 0, 800, 0)
-  grad.addColorStop(0, '#fff2')
-  grad.addColorStop(0.3, '#fff')
-  grad.addColorStop(0.7, '#fff')
-  grad.addColorStop(1, '#fff2')
-  ctx.fillStyle = grad
+  if (!compassGrad) {
+    compassGrad = ctx.createLinearGradient(0, 0, 800, 0)
+    compassGrad.addColorStop(0, '#fff2')
+    compassGrad.addColorStop(0.3, '#fff')
+    compassGrad.addColorStop(0.7, '#fff')
+    compassGrad.addColorStop(1, '#fff2')
+  }
+  ctx.fillStyle = compassGrad
   ctx.fillRect(0, 55, 800, 2)
   ctx.font = 'bold 26px Georgia'
   ctx.textAlign = 'center'

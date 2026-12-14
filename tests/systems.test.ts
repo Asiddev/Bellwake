@@ -28,12 +28,14 @@ test('jump preserves momentum through a midair turn and braking resumes on landi
 })
 test('cast interrupted by movement, low and epic mount speed, damage dismounts',()=>{
  const {a,world}=simulation(),b=a.body
+ a.stats.gold=5
+ a.body.x=smith.x;a.body.z=smith.z
+ world.command(a,'stable',2);assert.equal(a.stats.mounts,2);assert.equal(a.stats.gold,0)
  a.stats.mounts=3
- world.command(a,'mount',2);assert.equal(b.cast,0)
  world.command(a,'mount',1);assert.equal(b.cast,45)
  move(b,[1,0,1,0,false,false,false,false],flat);assert.equal(b.cast,0)
  for(const id of [1,2]){
-   a.stats.xp=300;a.regen=0
+   a.regen=0
    world.command(a,'mount',id)
    for(let n=0;n<45;n++)move(b,[n,0,0,0,false,false,false,false],flat)
    assert.equal(b.riding,id)

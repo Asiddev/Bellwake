@@ -26,7 +26,9 @@ export function initHall(send:(a:any[])=>void,command:(op:string,id:number)=>voi
   receive:(d:Board)=>{data=d;prev=''},
   render:(snap:Snap)=>{
    const s=snap.stats,local=dist(snap.body,town)<32,at=dist(snap.body,mira)<4
-   const key=[page,s.guild,s.xp,s.gold,s.bag,s.talents,s.job,s.claims,s.counts,s.day,local,at].join('|')
+   const focused=document.activeElement
+   if(focused&&hall.contains(focused)&&(focused instanceof HTMLInputElement||focused instanceof HTMLSelectElement))return
+   const key=[page,s.guild,s.xp,s.gold,s.bag,s.talents,s.job,s.claims,s.counts,s.day,local,at,s.mounts].join('|')
    if(prev===key||hall.hidden)return
    prev=key
    let html='<h1>Adventurers’ hall</h1><div class="nav">'+['Training','Daily quests','Guilds','Market','Travel'].map((name,i)=>button('page',i,name,i===page)).join('')+'</div>'
@@ -47,7 +49,7 @@ export function initHall(send:(a:any[])=>void,command:(op:string,id:number)=>voi
     if(s.bag.length&&local)html+='<div class="trade"><select id="itemChosen">'+s.bag.map(i=>'<option value="'+i+'">'+items[i].name+'</option>').join('')+'</select><input aria-label="Gold price" id="price" type="number" min="0" max="9999" value="10"><select id="recipient"><option value="0">Everyone</option>'+data.peers.filter(([id])=>id!==data.self).map(([i,n])=>'<option value="'+i+'">'+n+' #'+i+'</option>').join('')+'</select>'+button('list',0,'List')+'</div>'
     html+=data.offers.map(o=>'<div class="hr"><span><b style="color:'+colors[items[o.item].tier]+'">'+items[o.item].name+' · '+o.price+'g</b><small>'+o.name+' #'+o.seller+(o.to?' · Private trade':'')+'</small></span>'+(o.seller===data.self?button('cancel',o.id,'Cancel'):button('purchase',o.id,'Buy',!local||s.gold<o.price||s.bag.includes(o.item)))+'</div>').join('')||'<p>No listings yet. Collect gear from monsters or chests to start trading.</p>'
    }else{
-    html+='<p>Stand still outdoors to summon a mount. Moving interrupts the 1.5s cast. Press V to dismount. Choose a destination and press G to face it.</p><div class="nav">'+button('mount',1,'V · Bay horse +60%')+button('mount',2,'U · Starstripe +100% · Lv 4',s.xp<300)+'</div><h3>Track a destination</h3><div class="nav">'+button('track',-1,'Main quest')+button('track',-3,'Farm')+button('track',-4,'Forge')+button('track',-5,'Moonstone')+button('track',-6,'Cinder Vault')+'</div><h3>Elite hunts</h3>'
+    html+='<p>Stand still outdoors to summon a mount. Moving interrupts the 1.5s cast. Press V or U to dismount. Starstripe is available at Level 1 for 5g at Tomas’s forge or the Quartermaster. Choose a destination and press G to face it.</p><div class="nav">'+button('mount',1,'V · Bay horse +60%')+button('mount',2,'U · Starstripe +100% · 5g')+'</div><h3>Track a destination</h3><div class="nav">'+button('track',-1,'Main quest')+button('track',-3,'Farm')+button('track',-4,'Forge')+button('track',-5,'Moonstone')+button('track',-6,'Cinder Vault')+'</div><h3>Elite hunts</h3>'
     html+=hunts.map((h,i)=>'<div class="hr"><span><b>'+h.name+'</b> · '+h.zone+'</span>'+button('track',i,'Track')+'</div>').join('')
    }
    hall.innerHTML=html

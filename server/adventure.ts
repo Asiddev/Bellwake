@@ -111,15 +111,14 @@ export class Adventure {
    tell(p,'Gear added to backpack · B to equip')
   }
   if(op==='stable'&&(at(smith)||shop)&&(id===1||id===2)&&!(s.mounts&id)){
-    const price=id===1?0:100
-    if(s.gold<price||id===2&&s.xp<300)return tell(p,'Starstripe needs level 4 and 100 gold')
-    s.gold-=price;s.mounts|=id;tell(p,id===1?'Bay horse learned · Press V':'Starstripe learned · Press U')
+    const price=id===1?0:5
+    if(s.gold<price)return tell(p,'Starstripe tiger costs '+price+' gold')
+    s.gold-=price;s.mounts|=id;tell(p,id===1?'Bay horse learned · Press V':'Starstripe sabre tiger learned · Press U')
   }
   if(op==='mount'&&(id===1||id===2)){
     const b=p.body
     if(b.riding||b.cast){b.cast=b.riding=b.summon=0;return}
     if(!(s.mounts&id))return tell(p,'Visit Tomas at the forge to learn this mount')
-    if(id===2&&s.xp<300)return tell(p,'Reach level 4 for the Starstripe tiger')
     if(b.vy||b.rush||b.dash||p.regen>0||p.attack||p.instance)return tell(p,'Stand still outside combat and caves')
     b.cast=45;b.summon=id;p.c.send('summon',id)
   }

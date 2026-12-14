@@ -28,6 +28,8 @@ function simple(skin:number){
 }
 export function crowd(scene: T.Scene) {
   const full = new Map<number, ReturnType<typeof hero>>(),
+    pool = new Map<string, ReturnType<typeof hero>[]>(),
+    interp = new Map<number, { fx: number; fy: number; fz: number; tx: number; ty: number; tz: number; fyaw: number; tyaw: number; t0: number; t1: number }>(),
     cheap = skins.map((_, i) => simple(i))
   scene.add(...cheap)
   const tr = new T.Object3D(),
@@ -43,9 +45,30 @@ export function crowd(scene: T.Scene) {
     document.getElementById('overlay')!.append(tag)
     return tag
   })
-  let lastSnapshot = 0
+  let lastSnapshot = 0,
+    prevSnapshot = 0,
+    snapSpan = 0.05
   let ranking: Peer[] = [],
     last: Peer[] = []
+  function acquire(skin: number, side: number) {
+    const key = skin + ':' + side
+    const arr = pool.get(key)
+    if (arr?.length) {
+      const a = arr.pop()!
+      scene.add(a.pivot)
+      return a
+    }
+    const a = hero(skin, true, side)
+    scene.add(a.pivot)
+    return a
+  }
+  function release(actor: ReturnType<typeof hero>) {
+    actor.pivot.removeFromParent()
+    const key = actor.skin + ':' + actor.side
+    let arr = pool.get(key)
+    if (!arr) { arr = []; pool.set(key, arr) }
+    if (arr.length < 16) arr.push(actor)
+  }
   return (
     dt: number,
     time: number,
@@ -63,15 +86,37 @@ export function crowd(scene: T.Scene) {
     ray.set(camera.position, relative.normalize())
     if (last !== peers) {
       last = peers
+      prevSnapshot = lastSnapshot || time - 0.05
       lastSnapshot = time
+      snapSpan = Math.max(0.032, Math.min(0.14, lastSnapshot - prevSnapshot))
       const d = (p: Peer) => (p[1] * 0.01 - center.x) ** 2 + (p[3] * 0.01 - center.z) ** 2
       ranking = [...peers].sort((a, b) => d(a) - d(b))
+      const seen = new Set<number>()
+      for (const p of peers) {
+        const id = p[0], tx = p[1] * 0.01, ty = p[2] * 0.01, tz = p[3] * 0.01, tyaw = p[4] * 0.01
+        seen.add(id)
+        const cur = interp.get(id)
+        if (!cur || Math.hypot(cur.tx - tx, cur.tz - tz) > 6) {
+          interp.set(id, { fx: tx, fy: ty, fz: tz, tx, ty, tz, fyaw: tyaw, tyaw, t0: time, t1: time + snapSpan })
+        } else {
+          const u = Math.min(1, Math.max(0, (time - cur.t0) / Math.max(0.001, cur.t1 - cur.t0)))
+          const cx = cur.fx + (cur.tx - cur.fx) * u
+          const cy = cur.fy + (cur.ty - cur.fy) * u
+          const cz = cur.fz + (cur.tz - cur.fz) * u
+          const da = Math.atan2(Math.sin(cur.tyaw - cur.fyaw), Math.cos(cur.tyaw - cur.fyaw))
+          cur.fx = cx; cur.fy = cy; cur.fz = cz
+          cur.fyaw = cur.fyaw + da * u
+          cur.tx = tx; cur.ty = ty; cur.tz = tz; cur.tyaw = tyaw
+          cur.t0 = time; cur.t1 = time + snapSpan
+        }
+      }
+      for (const id of interp.keys()) if (!seen.has(id)) interp.delete(id)
       for (const [id, actor] of full)
         if (
           !ranking.slice(0, 10).some((a) => a[0] === id) ||
           actor.skin !== (id < 0 ? (-id - 1) % 3 : names.get(id)?.[1])
         ) {
-          actor.pivot.removeFromParent()
+          release(actor)
           full.delete(id)
         }
     }
@@ -80,7 +125,13 @@ export function crowd(scene: T.Scene) {
     labels.forEach((l) => (l.hidden = true))
     ranking.forEach(([id, x, y, z, yaw, state, hp, flight,gear,ride,side], i) => {
       const skin = id < 0 ? (-id - 1) % 3 : (names.get(id)?.[1] ?? 0)
-      const dest = v(x * 0.01, y * 0.01, z * 0.01)
+      const slot = interp.get(id)
+      const u = slot ? Math.min(1.08, Math.max(0, (time - slot.t0) / Math.max(0.001, slot.t1 - slot.t0))) : 1
+      const ix = slot ? slot.fx + (slot.tx - slot.fx) * u : x * 0.01
+      const iy = slot ? slot.fy + (slot.ty - slot.fy) * u : y * 0.01
+      const iz = slot ? slot.fz + (slot.tz - slot.fz) * u : z * 0.01
+      const iyaw = slot ? slot.fyaw + Math.atan2(Math.sin(slot.tyaw - slot.fyaw), Math.cos(slot.tyaw - slot.fyaw)) * Math.min(1, u) : yaw * 0.01
+      const dest = v(ix, iy, iz)
       const mid = temp.copy(dest).add(v(0, 1.28, 0))
       const near = mid.distanceTo(camera.position)
       const blocks =
@@ -119,19 +170,18 @@ export function crowd(scene: T.Scene) {
       if (i < 10) {
         let actor = full.get(id)
         if (!actor) {
-          actor = hero(skin,true,side)
+          actor = acquire(skin, side)
           full.set(id, actor)
-          scene.add(actor.pivot)
           actor.pivot.position.copy(dest)
         }
         actor.equip([0,1,2,3,4].map(i=>((gear>>(i*5))&31)-1))
         actor.pivot.visible = true
-        actor.pivot.position.lerp(dest, 1 - Math.exp(-dt * 18))
-        actor.step(dt, state, yaw * 0.01, false,ride)
+        actor.pivot.position.copy(dest)
+        actor.step(dt, state, iyaw, false,ride)
       } else {
         tr.position.copy(dest)
         tr.position.y += state === 1 ? 0.09 * Math.sin(time * 14 + id) : 0
-        tr.rotation.set(state === 5 ? 1.53 : 0, -yaw * 0.01, 0)
+        tr.rotation.set(state === 5 ? 1.53 : 0, -iyaw, 0)
         tr.updateMatrix()
         const m = cheap[skin]
         m.setMatrixAt(m.count++, tr.matrix)

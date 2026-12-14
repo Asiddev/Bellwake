@@ -70,6 +70,7 @@ function mount(id:number){
 }
 export function rider(root:T.Group,body:T.Object3D,sword:T.Group){
  let current:ReturnType<typeof mount>|undefined,last=0,t=0
+ const cache=new Map<number,ReturnType<typeof mount>>()
  const rig=['l','r'].map((s,i)=>({s:i?-1:1,bones:['thigh','calf','upperarm','lowerarm'].map(n=>body.getObjectByName(n+'_'+s)!)}))
  const up=v(0,1,0),q=new T.Quaternion(),r=new T.Quaternion(),to=v(),axis=v()
  function point(bone:T.Object3D,x:number,y:number,z:number){
@@ -83,7 +84,7 @@ export function rider(root:T.Group,body:T.Object3D,sword:T.Group){
    t+=dt
    if(id!==last){
     if(current)root.remove(current.root)
-    current=id?mount(id):undefined
+    current=id?(cache.get(id)??(() => { const m=mount(id); cache.set(id,m); return m })()):undefined
     if(current)root.add(current.root)
     sword.visible=!id;last=id;body.position.y=0
    }
