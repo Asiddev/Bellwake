@@ -35,7 +35,7 @@ export function initHall(send:(a:any[])=>void,command:(op:string,id:number)=>voi
    const cls=classes[s.job]
    if(page===0){
     html+='<div class="summary">Lv. '+level(s.xp)+' · '+cls.name+'<b>'+points(s)+' talent points</b></div><p>Gain a point every level. Switch class and refund talents in Bellhaven outside combat.</p>'
-    html+='<div class="nav">'+classes.map((c,i)=>button('class',i,i===2?'Dawncaller · Locked':c.name,i>1||s.job===i||!local)).join('')+'</div><p>'+cls.role+' · 1 '+cls.skills[0]+' — '+cls.info[0]+'<br>2 '+cls.skills[1]+' — '+cls.info[1]+'</p>'
+    html+='<div class="nav">'+classes.map((c,i)=>button('class',i,c.name,s.job===i||!local)).join('')+'</div><p>'+cls.role+' · 1 '+cls.skills[0]+' — '+cls.info[0]+'<br>2 '+cls.skills[1]+' — '+cls.info[1]+'</p>'
     html+=talents.map((t,i)=>'<div class="hr"><span><b>'+t.name+' · '+s.talents[i]+'/'+t.cap+'</b><small>'+t.info+'</small></span>'+button('learn',i,'+ Rank',points(s)<=0||s.talents[i]>=t.cap)+'</div>').join('')+button('reset',0,'Refund points',!local)
    }else if(page===1){
     html+='<p>Tracked automatically. Return to Mira at the market for rewards. Contracts reset at 00:00 UTC in this realm session.</p>'

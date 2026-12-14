@@ -58,6 +58,7 @@ function guardian(root: T.Group) {
     torso = group(root, 0, 10),
     face = group(torso, 0, 5, 1.55)
   const arms: T.Group[] = [],
+    legs: T.Group[] = [],
     moss = flat(0x6e9d42),
     bark = flat(0x754e39)
   piece(torso, rock, dark, 0, 0, 0, 5, 4, 3.5)
@@ -69,6 +70,7 @@ function guardian(root: T.Group) {
   piece(torso, new T.OctahedronGeometry(1), mint, 0, -3.51, 3.07, 0.4, 0.75, 0.19)
   for (const k of [-1, 1]) {
     const leg = group(root, k * 2.7)
+    legs.push(leg)
     for (let i = 0; i < 4; i++) {
       piece(leg, rock, i % 2 ? slate : indigo, 0, i * 2 + 0.94, 0.3, 2.25 - i * 0.14, 1.84, 2.32).rotation.y =
         i * 0.48
@@ -188,14 +190,17 @@ function guardian(root: T.Group) {
   bake(halo)
   bake(torso)
   bake(face)
-  return (time: number, wind: number, smash: number) => {
-    torso.position.y = 10 + 0.23 * Math.sin(time * 1.6) + wind * 0.7 - smash * 1.3
-    torso.rotation.y = 0.09 * Math.sin(time * 0.79)
-    face.rotation.x = 0.15 + 0.07 * Math.sin(time * 1.2) - wind * 0.32
-    halo.rotation.z = time * 0.09
+  return (time: number, wind: number, smash: number, walk: number, kind: number, phase: number) => {
+    const jumpArc = kind === 2 ? Math.sin(wind * Math.PI) * 5.2 : 0
+    const stride = walk > 0.05 ? Math.sin(time * 5.5) * 0.42 * walk : 0
+    legs.forEach((leg, idx) => { leg.rotation.x = idx ? -stride : stride })
+    torso.position.y = 10 + 0.23 * Math.sin(time * 1.6) + wind * 0.8 + jumpArc - smash * 1.6
+    torso.rotation.y = 0.09 * Math.sin(time * 0.79) + (kind === 3 ? wind * 0.45 : 0)
+    face.rotation.x = 0.15 + 0.07 * Math.sin(time * 1.2) - wind * 0.36
+    halo.rotation.z = time * (phase === 2 ? 0.65 : 0.12)
     arms.forEach((a, j) => {
-      a.rotation.x = -0.18 + Math.cos(time * 1.36 + j * 2) * 0.09 - wind * 1.9 + smash * 0.22
-      a.rotation.z = (j ? 1 : -1) * (0.12 + wind * 0.39)
+      a.rotation.x = -0.18 + Math.cos(time * 1.36 + j * 2) * 0.09 - wind * 2.1 + smash * 0.35 + (j ? stride : -stride) * 0.35
+      a.rotation.z = (j ? 1 : -1) * (0.12 + wind * 0.44)
     })
   }
 }
@@ -233,10 +238,12 @@ function ray(root: T.Group) {
       1.4,
     )
   bake(body)
-  return (t: number, wind: number, smash: number) => {
-    body.position.y = 7.6 + Math.sin(t * 1.8) * 1.3 + 4 * wind - 3.4 * smash
-    body.rotation.y = 0.6 * Math.sin(t * 0.61)
-    wings.forEach((w, i) => (w.rotation.z = (i ? 1 : -1) * (0.47 * Math.sin(t * 2.34) + wind * 0.42)))
+  return (t: number, wind: number, smash: number, _walk: number, kind: number, phase: number) => {
+    const dive = kind === 0 ? -3.8 * smash + 3.2 * wind : kind === 3 ? 5.5 * wind : 4 * wind - 3.2 * smash
+    body.position.y = 7.6 + Math.sin(t * (phase === 2 ? 2.5 : 1.8)) * 1.3 + dive
+    body.rotation.y = 0.35 * Math.sin(t * 0.61)
+    body.rotation.x = kind === 0 && smash > 0.05 ? 0.45 * smash : -0.18 * wind
+    wings.forEach((w, i) => (w.rotation.z = (i ? 1 : -1) * (0.52 * Math.sin(t * (phase === 2 ? 3.2 : 2.34)) + wind * 0.48)))
   }
 }
 export function titan(scene: T.Scene, id: number) {
@@ -265,23 +272,49 @@ export function titan(scene: T.Scene, id: number) {
   )
   const halo = piece(scene, new T.TorusGeometry(1, 0.019, 5, 96), glow(0xffecae), 0, 0, 0)
   halo.rotation.x = Math.PI / 2
+  const spikes = new T.Group()
+  scene.add(spikes)
+  const spikeMat = flat(0x523c35)
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4
+    const s = piece(spikes, cone, spikeMat, Math.cos(a) * 3.4, 0, Math.sin(a) * 3.4, 0.85, 3.6, 0.85)
+    s.rotation.z = -Math.cos(a) * 0.25; s.rotation.x = Math.sin(a) * 0.25
+  }
+  spikes.visible = false
   let prev = '',
-    heading = 0
+    heading = 0,
+    prevX = site.x,
+    prevZ = site.z,
+    walkSmooth = 0
   return (t: number, b: Boss) => {
     const alive = b.hp > 0,
-      wind = b.clock > 0 && b.active ? Math.max(0, 1 - b.clock / 62) : 0,
+      maxC = b.castMax || 62,
+      wind = b.clock > 0 && b.active ? Math.max(0, 1 - b.clock / maxC) : 0,
       smash = b.active && b.clock < 0 ? Math.max(0, 1 + b.clock / 18) : 0
-    if (b.active && b.kind === 1) heading = Math.atan2(b.tx - site.x, b.tz - site.z)
+    const bx = b.x ?? site.x, bz = b.z ?? site.z
+    base.position.x = T.MathUtils.lerp(base.position.x, bx, 0.16)
+    base.position.z = T.MathUtils.lerp(base.position.z, bz, 0.16)
+    base.position.y = ground(base.position.x, base.position.z)
+    const moveDist = Math.hypot(base.position.x - prevX, base.position.z - prevZ)
+    prevX = base.position.x; prevZ = base.position.z
+    walkSmooth = T.MathUtils.lerp(walkSmooth, Math.min(1, moveDist * 14), 0.18)
+    if (b.active && b.yaw !== undefined) heading = b.yaw
+    else if (b.active && b.kind === 1) heading = Math.atan2(b.tx - bx, b.tz - bz)
     if (!b.active) heading = 0
     const turn = heading - model.rotation.y
-    model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.065
+    model.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.12
     model.scale.y = T.MathUtils.lerp(model.scale.y, alive ? 1 : 0.01, 0.085)
     model.visible = alive || model.scale.y > 0.02
-    animate(t, wind, smash)
+    animate(t, wind, smash, walkSmooth, b.kind, b.phase || 1)
+    spikes.visible = alive && id === 0 && b.active && b.kind === 1 && smash > 0.02
+    if (spikes.visible) {
+      spikes.position.set(b.tx, ground(b.tx, b.tz) - (1 - smash) * 2.2, b.tz)
+      spikes.scale.setScalar(0.6 + smash * 0.65)
+    }
     field.visible = rim.visible = halo.visible = alive && b.active && (b.clock > 0 || smash > 0.04)
     if (!field.visible) return
     const { x, z, r } = zone(b, id),
-      key = [x, z, r].join(',')
+      key = [Math.round(x * 4), Math.round(z * 4), r].join(',')
     if (key !== prev) {
       prev = key
       for (let i = 0; i < original.count; i++) {
@@ -294,7 +327,7 @@ export function titan(scene: T.Scene, id: number) {
       rim.scale.setScalar(r)
     }
     mat.opacity = smash ? 0.77 * smash : 0.15 + 0.23 * wind + 0.065 * Math.sin(t * 12)
-    mat.color.set(b.kind === 2 ? 0xff9120 : 0xff2721)
+    mat.color.set(b.kind === 3 ? 0xc03aff : b.kind === 2 ? 0xff9120 : 0xff2721)
     halo.position.set(x, ground(x, z) + 0.45, z)
     halo.scale.setScalar(r * (smash ? 1.5 - smash * 0.6 : wind))
   }

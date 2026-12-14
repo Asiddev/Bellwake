@@ -167,10 +167,20 @@ export type Body = Point & {
   vy: number
   vx:number
   vz:number
+  kx:number
+  kz:number
   riding:number
+  form:number
   frozen:number
+  slow:number
+  root:number
+  stun:number
+  shield:number
+  divine:number
   summon:number
   cast:number
+  castTotal:number
+  castAct:string
   rush:number
   tx:number
   tz:number
@@ -184,7 +194,7 @@ export type Body = Point & {
 export const start = (): Body => ({
   ...spawn,
   y: ground(spawn.x, spawn.z),
-  vy: 0,vx:0,vz:0,riding:0,frozen:0,summon:0,cast:0,rush:0,tx:0,tz:0,
+  vy: 0,vx:0,vz:0,kx:0,kz:0,riding:0,form:0,frozen:0,slow:0,root:0,stun:0,shield:0,divine:0,summon:0,cast:0,castTotal:0,castAct:'',rush:0,tx:0,tz:0,
   yaw: 0,
   stamina: 100,
   dash: 0,
@@ -209,14 +219,22 @@ export function move(p: Body, i: Input, scene: Physics) {
   const feet = p.y <= ground(p.x, p.z) + 0.02,
     speed = Math.hypot(x, z)
   p.cool = Math.max(0, p.cool - 1)
+  if(p.slow>0)p.slow--
+  if(p.root>0)p.root--
+  if(p.stun>0){p.stun--;p.run=false;p.vy=0;p.y=ground(p.x,p.z);return}
+  if(p.kx||p.kz){
+    scene.move(p,p.kx*DT,p.kz*DT)
+    p.kx*=0.84;p.kz*=0.84
+    if(Math.hypot(p.kx,p.kz)<0.25)p.kx=p.kz=0
+  }
   if(p.frozen>0){p.frozen--;p.run=false;p.yaw=yaw;p.vy=0;p.y=ground(p.x,p.z);return}
   if(p.cast){
-    if(speed>.01||jump||roll||!feet){p.cast=0;p.summon=0}
-    else if(!--p.cast){p.riding=p.summon;p.summon=0}
+    if(speed>.01||jump||roll||!feet){p.cast=0;p.castTotal=0;p.summon=0;p.castAct=''}
+    else if(!p.castAct&&!--p.cast){p.riding=p.summon;p.summon=0;p.castTotal=0}
   }
   if(p.rush>0){
     const dx=p.tx-p.x,dz=p.tz-p.z,d=Math.hypot(dx,dz)
-    const travel=Math.min(d,39*DT)
+    const travel=Math.min(d,44*DT)
     if(d>.01){
       p.yaw=Math.atan2(dx,-dz)
       scene.move(p,dx*travel/d,dz*travel/d)
@@ -227,18 +245,20 @@ export function move(p: Body, i: Input, scene: Physics) {
     else p.rush--
     return
   }
-  if (roll && !p.riding && feet && p.cool === 0 && p.stamina >= 22) {
+  if (roll && !p.riding && !p.root && feet && p.cool === 0 && p.stamina >= 22) {
     p.cool = 24
     p.dash = 10
     p.stamina -= 22
     p.yaw = speed > 0.01 ? Math.atan2(x, -z) : yaw
   }
-  if (jump && feet && !p.dash) p.vy = 9.35
-  const sprint = fast && !p.riding && p.stamina > 1 && feet && speed > 0.01 && !p.dash
+  if (jump && feet && !p.dash && !p.root) p.vy = 9.35
+  const sprint = fast && !p.riding && !p.root && p.stamina > 1 && feet && speed > 0.01 && !p.dash
   p.glide = !p.riding&&!feet && hold && p.vy < 0 && p.stamina > 1
   const backpedal=x*Math.sin(yaw)-z*Math.cos(yaw)<-.45
-  const rate = (p.riding===1?12:p.riding===2?15:sprint ? 11 : p.glide ? 10 : 7.5)*(backpedal?.64:1)
-  p.run = speed > 0.01
+  const chill=p.slow>0?.55:1
+  const catBoost=p.form===1&&!p.riding?1.35:1
+  const rate = p.root?0:(p.riding===1?12:p.riding===2?15:sprint ? 11 : p.glide ? 10 : 7.5)*catBoost*(backpedal?.64:1)*chill
+  p.run = speed > 0.01 && !p.root
   if (p.dash) {
     scene.move(p, Math.sin(p.yaw) * DT * 18, -Math.cos(p.yaw) * DT * 18)
     p.dash--
@@ -268,9 +288,15 @@ export type Boss = {
   max: number
   clock: number
   kind: number
+  x: number
+  z: number
+  yaw: number
   tx: number
   tz: number
   active: boolean
+  phase: number
+  castName: string
+  castMax: number
 }
 export const fresh = (id: number): Boss => ({
   sunder:0,stacks:0,
@@ -278,32 +304,45 @@ export const fresh = (id: number): Boss => ({
   max: sites[id].life,
   clock: 0,
   kind: 0,
-  tx: 0,
-  tz: 0,
+  x: sites[id].x,
+  z: sites[id].z,
+  yaw: 0,
+  tx: sites[id].x,
+  tz: sites[id].z,
   active: false,
+  phase: 1,
+  castName: '',
+  castMax: 0,
 })
 export function zone(b: Boss, id: number) {
-  const s = sites[id]
+  const bx = b.x ?? sites[id].x, bz = b.z ?? sites[id].z
   return b.kind === 1
     ? { x: b.tx, z: b.tz, r: id ? 11 : 8 }
-    : { x: s.x, z: s.z, r: b.kind === 0 ? (id ? 21 : 14) : 42 }
+    : { x: bx, z: bz, r: b.kind === 0 ? (id ? 21 : 14) : 42 }
 }
 export function endangered(p: Body, b: Boss, id: number) {
   const a = zone(b, id)
   return dist(a, p) < a.r && !p.dash && (b.kind !== 2 || p.y - ground(p.x, p.z) < 0.65)
 }
-export type Action = 'throw' | 'strike' | 'open'|'fire'|'frost'
+export type Action =
+  | 'throw' | 'strike' | 'open' | 'fire' | 'frost'
+  | 'nova' | 'blink' | 'pyro' | 'barrier'
+  | 'whirlwind' | 'execute'
+  | 'regrowth' | 'catform' | 'bearform' | 'dashcat'
+  | 'disengage' | 'killcmd' | 'tame'
+  | 'hoj' | 'consecrate' | 'divine'
 export function target(p: Body, bs: Boss[], action: Action) {
   let best = -1,
     range = Infinity
   sites.forEach((site, j) => {
-    const d = dist(p, site)
-    const facing = ((site.x - p.x) * Math.sin(p.yaw) - (site.z - p.z) * Math.cos(p.yaw)) / Math.max(0.01, d)
+    const bx = bs[j]?.x ?? site.x, bz = bs[j]?.z ?? site.z
+    const d = dist(p, { x: bx, z: bz })
+    const facing = ((bx - p.x) * Math.sin(p.yaw) - (bz - p.z) * Math.cos(p.yaw)) / Math.max(0.01, d)
     if (
       bs[j].hp > 0 &&
       d < range &&
-      d < site.r + (action === 'strike' ? 3.5 : 36) &&
-      (facing > 0.33 || d < 10)
+      d < site.r + (action === 'strike' ? 5.8 : 38) &&
+      (facing > 0.25 || d < 10)
     ) {
       range = d
       best = j
@@ -311,8 +350,15 @@ export function target(p: Body, bs: Boss[], action: Action) {
   })
   return best
 }
-export type Stats = { hp: number; gold: number; mask: number; kills: number; down: number } & Progress
-export type Peer = [number, number, number, number, number, number, number, number,number,number,number]
+export type Stats = { hp: number; gold: number; mask: number; kills: number; down: number; skull: number } & Progress
+// [id, x, y, z, yaw, state, hp, flight, gear, ride, side, jobFormPack, skull]
+export type Peer = [number, number, number, number, number, number, number, number, number, number, number, number, number]
+// [id, kind, x, y, z, tx, ty, tz, colorHex]
+export type Shot = [number, number, number, number, number, number, number, number, number]
+// [id, ownerId, kind(0=wolf,1=ooze,2=bat,3=golem), x, z, yaw, hp, max]
+export type PetSnap = [number, number, number, number, number, number, number, number]
+// [id, x, z, radius, colorHex, kind]
+export type GroundFx = [number, number, number, number, number, number]
 export type Snap = {
   rivals?:Match['players']
   match?:Match
@@ -322,6 +368,9 @@ export type Snap = {
   ack: number
   peers: Peer[]
   bosses: Boss[]
+  shots: Shot[]
+  pets: PetSnap[]
+  zones: GroundFx[]
   count: number
   bots: number
   mobs:Mob[]

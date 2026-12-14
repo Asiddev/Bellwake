@@ -3,7 +3,7 @@ import './hall.css'
 import {crossing} from './arena'
 import {enter} from './entry'
 import {targets} from './focus'
-import {classes,points,type Board} from '../shared/guild'
+import {classes,points,spellbook,druidCatSpells,druidBearSpells,type Board} from '../shared/guild'
 import {initHall} from './hall'
 import {lighting} from './lighting'
 import './adventure.css'
@@ -49,7 +49,7 @@ import {
   type Body,
   type Action,
 } from '../shared/vale'
-import { land, piece, glow, v } from './land'
+import { land, piece, glow, flat, cube, v } from './land'
 import { titan } from './titans'
 import { hero, crowd } from './actors'
 import { drawMap, compass } from './atlas'
@@ -136,11 +136,14 @@ let body = start(),
     body: start(),
     ack: 0,
     bosses: sites.map((_, i) => fresh(i)),
+    shots: [],
+    pets: [],
+    zones: [],
     count: 1,
     bots: 0,
     peers: [],
-    party:[],drops:[],mobs:[],cds:[0,0,0],village:{grain:0,core:0,ore:0,repute:0,fields:plots.map(()=>0)},
-    stats: { ...novice(),hp: 100, gold: 0, mask: 0, kills: 0, down: 0 },
+    party:[],drops:[],mobs:[],cds:[0,0,0,0,0,0],village:{grain:0,core:0,ore:0,repute:0,fields:plots.map(()=>0)},
+    stats: { ...novice(),hp: 100, gold: 0, mask: 0, kills: 0, down: 0, skull: 0 },
   }
 let yaw = 0,
   tilt = 0.135,
@@ -291,6 +294,96 @@ let spell='',pickupUntil=0
 const orb=piece(scene,new T.IcosahedronGeometry(.42,1),glow(0xff8931),0,0,0)
 const streak=new T.InstancedMesh(new T.IcosahedronGeometry(.24),glow(0xffbe60),15)
 scene.add(streak);streak.frustumCulled=false
+// Pooled server-tracked projectiles, ground magic zones, and Hunter pets
+const shotGeo = new T.IcosahedronGeometry(.34, 1)
+const shotPool = Array.from({ length: 32 }, () => {
+  const m = new T.Mesh(shotGeo, new T.MeshBasicMaterial({ color: 0xffffff }))
+  m.visible = false; scene.add(m); return m
+})
+const shotTrail = new T.InstancedMesh(new T.OctahedronGeometry(.14), new T.MeshBasicMaterial({ color: 0xffffff }), 160)
+shotTrail.frustumCulled = false; scene.add(shotTrail)
+const zoneRingGeo = new T.RingGeometry(.86, 1, 40).rotateX(-Math.PI / 2)
+const zonePool = Array.from({ length: 10 }, () => {
+  const m = new T.Mesh(zoneRingGeo, new T.MeshBasicMaterial({ color: 0xffdf6b, transparent: true, opacity: .45, side: T.DoubleSide }))
+  m.visible = false; scene.add(m); return m
+})
+const fxRings: { mesh: T.Mesh; age: number; max: number; r: number }[] = []
+function spawnRing(x: number, y: number, z: number, r: number, color: number, dur = .55) {
+  const m = new T.Mesh(zoneRingGeo, new T.MeshBasicMaterial({ color, transparent: true, opacity: .85, side: T.DoubleSide }))
+  m.position.set(x, y + .25, z); m.scale.setScalar(.5); scene.add(m)
+  fxRings.push({ mesh: m, age: 0, max: dur, r })
+}
+const petGeo = new T.DodecahedronGeometry(.55)
+const petMeshes = new Map<number, { group: T.Group; body: T.Mesh; head: T.Mesh }>()
+function drawServerFx(dt: number) {
+  // Render live flying projectiles + glowing trails
+  let tIdx = 0
+  const shots = snap.shots || []
+  const cTmp = new T.Color()
+  for (let i = 0; i < shotPool.length; i++) {
+    const mesh = shotPool[i]
+    const s = shots[i]
+    if (!s) { mesh.visible = false; continue }
+    const [, kind, x, y, z, tx, ty, tz, col] = s
+    mesh.visible = true
+    mesh.position.set(x, y, z)
+    mesh.rotation.y += dt * 14; mesh.rotation.x += dt * 9
+    mesh.scale.setScalar(kind === 3 ? 1.55 : kind === 5 ? 1.25 : .95)
+    ;(mesh.material as T.MeshBasicMaterial).color.setHex(col || 0xffe686)
+    const dx = tx - x, dy = ty - y, dz = tz - z, d = Math.max(.1, Math.hypot(dx, dy, dz))
+    cTmp.setHex(col || 0xffe686)
+    for (let k = 1; k <= 4 && tIdx < 160; k++) {
+      const sc = Math.max(.2, 1 - k * .2) * (kind === 3 ? 1.5 : 1)
+      matrix.makeScale(sc, sc, sc).setPosition(x - dx / d * k * .55, y - dy / d * k * .55, z - dz / d * k * .55)
+      shotTrail.setMatrixAt(tIdx, matrix)
+      shotTrail.setColorAt(tIdx++, cTmp)
+    }
+  }
+  shotTrail.count = tIdx
+  shotTrail.instanceMatrix.needsUpdate = true
+  if (shotTrail.instanceColor) shotTrail.instanceColor.needsUpdate = true
+  // Ground zones (Paladin Consecration etc.)
+  const zones = snap.zones || []
+  for (let i = 0; i < zonePool.length; i++) {
+    const m = zonePool[i], z = zones[i]
+    if (!z) { m.visible = false; continue }
+    m.visible = true
+    m.position.set(z[1], ground(z[1], z[2]) + .22, z[2])
+    m.scale.setScalar(z[3])
+    ;(m.material as T.MeshBasicMaterial).color.setHex(z[4])
+    m.rotation.z = clock * 1.4
+  }
+  // Hunter Pets
+  const seenPets = new Set<number>()
+  for (const [id, , kind, x, z, pyaw] of snap.pets || []) {
+    seenPets.add(id)
+    let pm = petMeshes.get(id)
+    if (!pm) {
+      const g = new T.Group()
+      const pal = [0x8b6e56, 0x4cc99b, 0x5d447a, 0x738494][kind] || 0x8b6e56
+      const b = piece(g, petGeo, flat(pal), 0, .55, 0, .9, .75, 1.35)
+      const h = piece(g, petGeo, flat(pal), 0, .82, .72, .52, .48, .55)
+      piece(h, cube, glow(0xffe178), .16, .08, .22, .08, .06, .08)
+      piece(h, cube, glow(0xffe178), -.16, .08, .22, .08, .06, .08)
+      scene.add(g); pm = { group: g, body: b, head: h }; petMeshes.set(id, pm)
+    }
+    const targetPos = v(x, ground(x, z), z)
+    pm.group.position.lerp(targetPos, 1 - Math.exp(-dt * 16))
+    pm.group.rotation.y = pyaw
+    pm.body.position.y = .55 + Math.abs(Math.sin(clock * 8 + id)) * .08
+  }
+  for (const [id, pm] of petMeshes) {
+    if (!seenPets.has(id)) { pm.group.removeFromParent(); petMeshes.delete(id) }
+  }
+  // Expanding AoE rings
+  for (let i = fxRings.length - 1; i >= 0; i--) {
+    const f = fxRings[i]; f.age += dt
+    const u = Math.min(1, f.age / f.max)
+    f.mesh.scale.setScalar(.6 + u * f.r)
+    ;(f.mesh.material as T.MeshBasicMaterial).opacity = (1 - u) * .8
+    if (f.age >= f.max) { f.mesh.removeFromParent(); (f.mesh.material as T.Material).dispose(); fxRings.splice(i, 1) }
+  }
+}
 function effect(id: number, amount: number, a: Action,monster?:number[]) {
   if (a !== 'strike') {
     spell=a==='throw'?'':a
@@ -434,8 +527,30 @@ async function connect(code: string, pw: string, hostKey = '') {
     next.onMessage('rush',b=>{body={...b};heading=yaw=b.yaw;autoStrike=true;shake=.1;tone(120,.55,.3,730)})
     next.onMessage('summon',id=>{avatar.event('Spell',1.5);tone(310,1.45,.2,720)})
     next.onMessage('heal',n=>{if(n>0)floatText('+'+n*50,'#80f9b5')})
-    next.onMessage('aura',job=>{auraTime=clock+.82;aura.material.color.set(classes[job].color[1]);tone(498,.55,.22,842)})
-    next.onMessage('hit', ([id, d, a,point]) => {effect(id, d, a,point);if(d)floatText(String(d*50),'#ffe1a0')})
+    next.onMessage('aura',job=>{auraTime=clock+.82;aura.material.color.set(classes[job]?.color[1]||'#ffdf71');tone(498,.55,.22,842)})
+    next.onMessage('cast',([name,ticks,col])=>{
+      const sec=ticks/30
+      casting=sec
+      $('casting').style.setProperty('--castCol',col||'#d68f2d')
+      avatar.event('Spell',sec)
+      tone(340,.2,.14,520)
+    })
+    next.onMessage('fx',([kind,x,y,z])=>{
+      if(kind==='nova')spawnRing(x,y,z,10,0x88eeff,.6)
+      else if(kind==='blink')spawnRing(x,y,z,3.5,0xa6d4ff,.45)
+      else if(kind==='whirlwind')spawnRing(x,y,z,6.8,0xffa344,.45)
+      else if(kind==='consecrate')spawnRing(x,y,z,9,0xffdf6b,.6)
+      else if(kind==='disengage')spawnRing(x,y,z,4,0x7cff9c,.45)
+    })
+    next.onMessage('combat',([txt,col])=>{floatText(txt,col,true)})
+    next.onMessage('hit', ([id, d, a,point,flag]) => {
+      effect(id, d, a,point)
+      if(d){
+        const crit=flag===1,burn=flag===2
+        floatText((crit?'CRIT ':'')+d*50+(crit?'!':''),crit?'#ffd147':burn?'#ff6e42':'#ffe1a0',crit)
+        if(crit)shake=Math.max(shake,.08)
+      }
+    })
     next.onMessage('note',text=>{if(sheet.open)$('notice').textContent=text;else toast(text,2.5)})
     next.onMessage('panel',name=>show(name))
     next.onMessage('ask',ask=>{
@@ -525,34 +640,61 @@ $('join').onsubmit = (e) => {
   }
   void connect(code, input('joinPass').value)
 }
+function activeSpells(){
+ const j=snap.stats.job
+ if(j===2)return body.form===1?druidCatSpells:body.form===2?druidBearSpells:spellbook[2]
+ return spellbook[j]||spellbook[0]
+}
 function act(which: Action) {
-  if(!connected||snap.stats.down||body.dash)return
-  if(which!=='open'&&(casting>0||body.rush)){
-    if(casting<.35||autoStrike||body.rush){queue=which;queueUntil=clock+.83}
+  if(!connected||snap.stats.down||body.dash||body.stun>0)return
+  if(which!=='open'&&(casting>0||body.cast>0||body.rush)){
+    if(casting<.38||body.cast<12||autoStrike||body.rush){queue=which;queueUntil=clock+.85}
     return
   }
-  if(which==='fire'&&snap.cds[0]||which==='frost'&&snap.cds[1])return
+  const sp=activeSpells().find(s=>s.action===which)
+  const slot=activeSpells().findIndex(s=>s.action===which)
+  if(slot>=0&&snap.cds[slot]>0)return
+  if(sp&&sp.cast>0){
+    // Server starts authoritative cast bar on 'a'
+    room?.send('a',which)
+    return
+  }
   if (which !== 'open') {
-    casting = which==='throw'?.78:which==='strike'?.48:.75
-    avatar.event(which === 'throw' ? 'Throw' : which==='strike'?'1H_Melee_Attack_Slice_Horizontal':'Spell', casting)
+    const melee=which==='strike'||(snap.stats.job===1&&which==='fire')||which==='whirlwind'||which==='execute'||(snap.stats.job===2&&body.form>0)||(snap.stats.job===4&&which==='fire')
+    casting = which==='throw'?.55:melee?.42:.35
+    avatar.event(melee?'1H_Melee_Attack_Slice_Horizontal':which==='throw'?'Throw':'Spell', casting)
   }
   room?.send('a', which)
 }
-const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-act]')]
-buttons.forEach(
-  (b, i) =>
-    (b.onclick = () => {
-      if(i<4)act(b.dataset.act as Action)
-      else pressed.add(i===4?'ShiftLeft':'Space')
-      b.blur()
-    }),
-)
+function slotAct(index:number){
+ const sp=activeSpells()[index]
+ if(!sp)return
+ if(sp.action==='charge')charge()
+ else act(sp.action as Action)
+}
+const buttons = [...document.querySelectorAll<HTMLButtonElement>('#hotbar button')]
+buttons.forEach((b) => {
+  b.onclick = () => {
+    const actName = b.dataset.act
+    const slotIdx = b.dataset.slot
+    if (actName === 'strike') act('strike')
+    else if (actName === 'fire') slotAct(0)
+    else if (actName === 'frost') slotAct(1)
+    else if (slotIdx === '2') slotAct(2)
+    else if (actName === 'throw') slotAct(3)
+    else if (slotIdx === '4') slotAct(4)
+    else if (slotIdx === '5') slotAct(5)
+    else if (actName === 'dodge') pressed.add('ShiftLeft')
+    else if (actName === 'jump') pressed.add('Space')
+    b.blur()
+  }
+})
 const command=(op:string,id=0)=>room?.send('do',[op,id])
 const hall=initHall(data=>room?.send('hall',data),command,close)
 sheet.onclose=()=>room?.send('hall',['close'])
 $('hallButton').onclick=()=>show('hall')
 function charge(){
- if(snap.stats.job!==1)return
+ if(snap.stats.job!==1&&!(snap.stats.job===2&&body.form===2))return
  if(!target.current(snap)){const enemy=target.cycle(snap);if(enemy)turn(enemy.x,enemy.z)}
  command('charge')
 }
@@ -584,12 +726,13 @@ $('overlay').addEventListener('contextmenu',e=>{
 })
 window.addEventListener('pointerdown', wake, { once: true })
 window.addEventListener('keydown', wake, { once: true })
-function battle(){
+function battle(bots=false){
  if(!connected||sheet.open)return
  if(snap.bots){toast('End the raid rehearsal first');return}
- room?.send('battle',true)
+ room?.send('battle',bots?'bots':true)
 }
-$('battleKey').onclick=battle
+$('battleKey').onclick=()=>battle(false)
+$('battleKey').title='Click or Enter: Skyreach Crossing · Shift+Enter: 5v5 Bot Brawl!'
 window.addEventListener('keydown', (e) => {
   if(entry)return
   if (sheet.open) {
@@ -607,7 +750,7 @@ window.addEventListener('keydown', (e) => {
   if (['Space', 'Tab', 'ShiftLeft', 'Escape'].includes(e.code)) e.preventDefault()
   keys.add(e.code)
   pressed.add(e.code)
-  if(e.code==='Enter')battle()
+  if(e.code==='Enter')battle(e.shiftKey)
   if(e.code==='KeyH'){hidden=!hidden;$('overlay').hidden=hidden}
   if(e.code==='KeyB'||e.code==='KeyI')show('bag')
   if(e.code==='KeyL')show('quest')
@@ -618,13 +761,16 @@ window.addEventListener('keydown', (e) => {
   if(e.code==='KeyK')show('hall')
   if(e.code==='KeyC')show('bag')
   if(e.code==='KeyV'||e.code==='KeyU')command('mount',e.code==='KeyU'?2:1)
-  if(e.code==='Digit3')charge()
   if(e.code==='NumLock'||e.code==='KeyY')autoRun=!autoRun
   if(e.code==='KeyW'||e.code==='KeyS')autoRun=false
   if(e.code==='KeyF')command('flask')
   if(e.code==='KeyT')command('home')
-  if(e.code==='Digit1')act('fire')
-  if(e.code==='Digit2')act('frost')
+  if(e.code==='Digit1')slotAct(0)
+  if(e.code==='Digit2')slotAct(1)
+  if(e.code==='Digit3')slotAct(2)
+  if(e.code==='Digit4')slotAct(3)
+  if(e.code==='Digit5')slotAct(4)
+  if(e.code==='Digit6')slotAct(5)
   if (e.code === 'KeyM') show('atlas')
   if(e.code==='Escape'){
     if(target.current(snap)){target.select(-1);lock=autoStrike=false}
@@ -736,43 +882,58 @@ function tick() {
   room!.send('i', i)
   move(body, i, physics)
   if(queue&&clock>queueUntil)queue=''
-  if(queue&&casting<=0&&!body.rush){const skill=queue as Action;queue='';act(skill)}
-  else if(down('Digit4'))act('throw')
-  else if(autoStrike&&tracking&&dist(tracking,body)<(tracking.id<2?tracking.r+3.4:4.1)&&casting<=0&&!body.rush)act('strike')
+  if(queue&&casting<=0&&!body.cast&&!body.rush){const skill=queue as Action;queue='';act(skill)}
+  else if(down('Digit4'))slotAct(3)
+  else if(autoStrike&&tracking&&dist(tracking,body)<(tracking.id<2?tracking.r+bonuses(snap.stats,body.form).meleeRange:bonuses(snap.stats,body.form).meleeRange+.4)&&casting<=0&&!body.cast&&!body.rush)act('strike')
 }
 const groundLoot=new T.InstancedMesh(new T.OctahedronGeometry(.28),glow(0xffdf78),30)
 scene.add(groundLoot);groundLoot.frustumCulled=false
 let auraTime=0
 const aura=new T.Mesh(new T.RingGeometry(.88,1,48).rotateX(-Math.PI/2),new T.MeshBasicMaterial({color:0xffe572,transparent:true,side:T.DoubleSide}))
 scene.add(aura)
-function floatText(msg:string,color:string){
- const n=$('floatNum')
- n.hidden=false;n.textContent=msg;n.style.color=color
- n.getAnimations().forEach(a=>a.cancel())
- n.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-75px)'}],{duration:930,fill:'forwards'})
+let floatIdx=0
+function floatText(msg:string,color:string,crit=false){
+ const pool=$('floatPool')
+ const el=document.createElement('div')
+ el.className='fnum'+(crit?' crit':'')
+ el.textContent=msg;el.style.color=color
+ const ox=((floatIdx++%5)-2)*28
+ el.style.left=(51+ox*0.07)+'%'
+ pool.append(el)
+ el.animate([{opacity:1,transform:'translateY(0) scale('+(crit?1.2:1)+')'},{opacity:0,transform:'translateY(-88px) scale(.92)'}],{duration:980,fill:'forwards'}).onfinish=()=>el.remove()
 }
 function hudSkills(){
- const s=snap.stats,job=classes[s.job],war=s.job===1
- $('spellOne').textContent=job.skills[0];$('spellTwo').textContent=job.skills[1]
- $('spellOne').parentElement!.title=job.info[0];$('spellTwo').parentElement!.title=job.info[1]
- $('rush').hidden=!war
- $('chargeCD').innerText=snap.cds[2]?String(Math.ceil(snap.cds[2]/30)):''
- $('hallButton').innerHTML=job.name+' · '+(points(s)>0?points(s)+' talent pts':'Hall')+' <kbd>K</kbd>'
+ const s=snap.stats,job=classes[s.job]||classes[0],spells=activeSpells()
+ const useRage=s.job===1||(s.job===2&&body.form===2)
+ const labels=[$('spellOne'),$('spellTwo'),$('spellThree'),$('spellFour'),$('spellFive'),$('spellSix')]
+ const cds=[$('fireCD'),$('frostCD'),$('chargeCD'),$('throwCD'),$('fiveCD'),$('sixCD')]
+ $('rush').hidden=false
+ spells.forEach((sp,i)=>{
+  if(labels[i]){labels[i].textContent=sp.name;labels[i].parentElement!.title=sp.info}
+  if(cds[i])cds[i].innerText=snap.cds[i]?String(Math.ceil(snap.cds[i]/30)):''
+ })
+ $('hallButton').innerHTML=job.name+(s.job===2&&body.form?(body.form===1?' (Cat)':' (Bear)'):'')+' · '+(points(s)>0?points(s)+' talent pts':'Hall')+' <kbd>K</kbd>'
  $('name').textContent=user
- const resource=war?s.rage:s.mana*50
- $('xp').textContent+=' · '+resource+(war?' rage':' mana')
- $('stamina').style.width=(war?resource:s.mana/bonuses(s).maxMana*100)+'%'
- $('stamina').style.background=war?'linear-gradient(#ff9776,#a92f17)':'linear-gradient(#7aaefa,#1752ba)'
+ const resource=useRage?s.rage:s.mana*50
+ $('xp').textContent+=' · '+resource+(useRage?' rage':' mana')
+ $('stamina').style.width=(useRage?resource:s.mana/Math.max(1,bonuses(s,body.form).maxMana)*100)+'%'
+ $('stamina').style.background=useRage?'linear-gradient(#ff9776,#a92f17)':'linear-gradient(#7aaefa,#1752ba)'
  $('experience').firstElementChild!.setAttribute('style','width:'+(s.xp>=1900?100:s.xp%100)+'%')
  $('experience').title=s.xp+' experience'
- $('spellTwo').parentElement!.style.opacity=!war&&s.xp<100?'.5':'1'
- $('spellTwo').parentElement!.title=!war&&s.xp<100?'Unlocks at level 2':job.info[1]
+ $('spellTwo').parentElement!.style.opacity='1'
  $('overlay').classList.toggle('battle',!!snap.match)
- $('battleKey').textContent=snap.match?'Leave match · Enter':snap.waiting?'Cancel queue · Enter':'Skyreach Crossing · Enter'
+ $('battleKey').textContent=snap.match?'Leave match · Enter':snap.waiting?'Cancel queue · Enter':'Skyreach · Enter (Shift+Enter: 5v5 Bots)'
  const cast=$('casting')
- cast.hidden=!body.cast&&!s.guard&&!body.riding&&!autoRun&&!!s.condition
- cast.style.setProperty('--life',body.cast?(100-100*body.cast/45)+'%':'0%')
- cast.textContent=body.cast?'Calling '+(body.summon===2?'Starstripe':'bay horse')+' · '+(body.cast/30).toFixed(1)+'s':s.guard?'Bulwark · '+Math.ceil(s.guard/30)+'s':!s.condition?'Broken gear · repair at Tomas':body.riding?'V · Dismount':'Y · Auto-run'
+ const activeCast=body.cast>0
+ cast.hidden=!activeCast&&!s.guard&&!body.shield&&!body.divine&&!body.riding&&!autoRun&&!!s.condition
+ if(activeCast){
+  const tot=body.castTotal||(body.summon?45:30)
+  cast.style.setProperty('--life',(100-100*body.cast/tot)+'%')
+  cast.textContent=(body.castAct?body.castAct:'Calling '+(body.summon===2?'Starstripe':'bay horse'))+' · '+(body.cast/30).toFixed(1)+'s'
+ }else{
+  cast.style.setProperty('--life','0%')
+  cast.textContent=body.divine?'Divine Shield · '+Math.ceil(body.divine/30)+'s':body.shield?'Ice Barrier · '+Math.round(body.shield*50)+' absorb':s.guard?'Bulwark · '+Math.ceil(s.guard/30)+'s':!s.condition?'Broken gear · repair at Tomas':body.riding?'V / U · Dismount':'Y · Auto-run'
+ }
 }
 function ui() {
   const st = snap.stats,
@@ -802,10 +963,17 @@ function ui() {
     site = sites[quest]
   $('boss').hidden = enemy < 0
   $('north').hidden = enemy >= 0
-  $('subtitle').textContent = site.epithet
+  $('subtitle').textContent = site.epithet + (b.phase === 2 ? ' · Phase II Enrage' : '')
   $('bossname').textContent = site.title
-  $('remaining').textContent = (b.hp*50).toLocaleString() + ' / ' + (b.max*50).toLocaleString()
+  $('remaining').textContent = (b.hp*50).toLocaleString() + ' / ' + (b.max*50).toLocaleString() + (b.stacks ? '  ·  Sunder ×' + b.stacks : '')
   $('bossbar').style.width = (100 * b.hp) / b.max + '%'
+  const bc=$('bossCast')
+  bc.hidden=enemy<0||!b.castName||b.clock<=0
+  if(!bc.hidden){
+   const pct=100-100*b.clock/Math.max(1,b.castMax||60)
+   bc.style.setProperty('--life',pct+'%')
+   bc.textContent=b.castName+' · '+(b.clock/30).toFixed(1)+'s'
+  }
   const a = zone(b, quest)
   const cue = ['Ground slam  ·  Dodge', 'Marked ground  ·  Move', 'Shockwave  ·  Jump'][b.kind]
   $('danger').textContent =
@@ -815,7 +983,7 @@ function ui() {
   buttons.forEach((el, i) =>
     el.classList.toggle(
       'active',
-      [casting>0&&swing>=0,casting>0&&fly>=0&&!spell,!!snap.cds[0],!!snap.cds[1],body.cool>0,body.glide][i],
+      [casting>0&&swing>=0,!!snap.cds[0],!!snap.cds[1],!!snap.cds[2],!!snap.cds[3],!!snap.cds[4],!!snap.cds[5],body.cool>0,body.glide][i],
     ),
   )
   adventureHud(snap,yaw,camera)
@@ -862,6 +1030,7 @@ function render(now: number) {
     p = avatar.pivot.position
   p.copy(dest)
   const state = snap.stats.down ? 5 : body.dash ? 4 : body.glide ? 3 : body.run ? 1 : 0
+  avatar.setClass(snap.stats.job, body.form, body.shield > 0, body.divine > 0)
   avatar.equip(snap.stats.gear)
   const visYaw = body.dash || body.rush ? body.yaw : heading
   avatar.step(dt, state, visYaw, Math.abs(body.vy) > 0.5,body.riding)
@@ -891,6 +1060,7 @@ function render(now: number) {
   monsters.forEach((fn, i) => fn(clock, snap.bosses[i]))
   drawOthers(dt, clock, snap.peers, p, roster, camera)
   drawFx(dt)
+  drawServerFx(dt)
   groundLoot.count=0
   for(const [id,item,x,z] of snap.drops){
     matrix.makeRotationY(clock*2).setPosition(x,ground(x,z)+.91+.13*Math.sin(clock*3),z)
@@ -937,7 +1107,7 @@ requestAnimationFrame(render)
 const chosen=await enter(c=>{
  creating=true
  avatar.pivot.removeFromParent()
- avatar=hero(c.skin,true,c.side);scene.add(avatar.pivot)
+ avatar=hero(c.skin,true,c.side);avatar.setClass(c.job);scene.add(avatar.pivot)
 })
 user=chosen.name;skin=chosen.skin;side=chosen.side;job=chosen.job
 entry=false;avatar.body.rotation.y=Math.PI

@@ -9,7 +9,7 @@ import {points,mobHealth} from '../shared/guild.ts'
 await ready
 const flat:Physics={move(p,x,z){p.x+=x;p.z+=z},dispose(){}}
 function player(id:number){
- return {id,body:start(),stats:{...novice(),hp:100,gold:0,kills:0,mask:0,down:0},attack:0,regen:0,team:0,cds:[0,0,0],focus:-1,drops:[],instance:0,boardAt:0,contributions:new Set(),queue:[],name:'Rider '+id,c:{send(){}}} as unknown as Player
+ return {id,body:start(),stats:{...novice(),hp:100,gold:0,kills:0,mask:0,down:0,skull:0},attack:0,regen:0,team:0,cds:[0,0,0,0,0,0],focus:-1,drops:[],instance:0,boardAt:0,contributions:new Set(),queue:[],actions:[],casting:null,pet:null,name:'Rider '+id,c:{send(){}}} as unknown as Player
 }
 function simulation(){
  const a=player(1),b=player(2),c=player(3)
@@ -100,4 +100,33 @@ test('monster drop is private, requires proximity and can be collected once',()=
  assert.equal(world.loot(a),false)
  a.body.z=70;assert.equal(world.loot(a),true);assert.equal(world.loot(a),false)
  assert.equal(a.stats.bag.length,1)
+})
+test('Mage cast time + flying projectile, Ice Barrier, Druid forms, Hunter pet tame, Paladin divine',()=>{
+ const {a,world,bosses}=simulation()
+ // Mage cast bar -> projectile flies to Orrun and deals damage on arrival
+ a.stats.job=0;a.body.x=0;a.body.z=24;a.body.y=ground(0,24);a.focus=0
+ world.hit(a,'fire',bosses)
+ assert.ok(a.casting&&a.casting.left>0)
+ const castLen=a.casting.left
+ for(let n=0;n<castLen;n++)world.tick([a])
+ assert.equal(a.casting,null)
+ assert.ok(world.shots.length>0)
+ for(let n=0;n<40;n++)world.tick([a])
+ assert.ok(bosses[0].hp<bosses[0].max)
+ // Ice Barrier absorbs damage
+ a.attack=0;world.hit(a,'barrier',bosses);assert.ok(a.body.shield>0)
+ const hpBefore=a.stats.hp;hurt(a,10,'phys');assert.equal(a.stats.hp,hpBefore)
+ // Druid Cat & Bear shapeshifts
+ a.attack=0;a.cds.fill(0);a.stats.job=2;world.hit(a,'catform',bosses);assert.equal(a.body.form,1)
+ a.attack=0;world.hit(a,'bearform',bosses);assert.equal(a.body.form,2)
+ // Hunter taming a wolf in the valley
+ a.attack=0;a.cds.fill(0);a.stats.job=3
+ const wolf=world.mobs.find(m=>m.kind===0&&m.hp>0)!
+ a.body.x=wolf.x;a.body.z=wolf.z+5;a.body.yaw=0;a.focus=wolf.i+2
+ world.hit(a,'tame',bosses)
+ for(let n=0;n<50;n++)world.tick([a])
+ assert.ok(a.pet&&a.pet.kind===0)
+ // Paladin Divine Shield immunity
+ a.attack=0;a.cds.fill(0);a.stats.job=4;world.hit(a,'divine',bosses);assert.ok(a.body.divine>0)
+ const pHp=a.stats.hp;hurt(a,50,'phys');assert.equal(a.stats.hp,pHp)
 })

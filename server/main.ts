@@ -44,6 +44,11 @@ const clean = (s: unknown) =>
         .slice(0, 16)
     : ''
 let rooms = 0
+const ALL_ACTIONS = new Set<Action>([
+  'throw','strike','open','fire','frost','nova','blink','pyro','barrier',
+  'whirlwind','execute','regrowth','catform','bearform','dashcat',
+  'disengage','killcmd','tame','hoj','consecrate','divine'
+])
 const makePlayer = (id: number, c: Pick<Client, 'send'>, name: string, skin: number) => ({
   id,
   c,
@@ -56,9 +61,11 @@ const makePlayer = (id: number, c: Pick<Client, 'send'>, name: string, skin: num
   ack: 0,
   action: null as Action | null,
   actions: [] as Action[],
-  team:0,nextInvite:0, invite:undefined as {from:number,expires:number,request:boolean}|undefined,cds:[0,0,0], instance:0,focus:-1,viewing:false,boardAt:0,
+  team:0,nextInvite:0, invite:undefined as {from:number,expires:number,request:boolean}|undefined,cds:[0,0,0,0,0,0], instance:0,focus:-1,viewing:false,boardAt:0,
+  casting: null as { action: Action; focus: number; total: number; left: number; moveCast: boolean } | null,
+  pet: null as { kind: number; x: number; z: number; yaw: number; hp: number; max: number; cd: number; name: string; targetKind: 'boss'|'mob'|'player'|''; targetId: number } | null,
  drops:[] as {id:number,item:number,x:number,z:number,until:number,instance:number}[],
- stats: { ...novice(),hp: 100, gold: 25, mask: 0, kills: 0, down: 0 } as Stats,
+ stats: { ...novice(),hp: 100, gold: 25, mask: 0, kills: 0, down: 0, skull: 0 } as Stats,
   attack: 0,
   regen: 0,sunder:0,expose:0,
   last: 0,
@@ -91,6 +98,7 @@ class Vale extends Room {
     this.pass = digest(o.password)
     this.setPrivate(true)
     this.world = collision()
+    this.adventure.world = this.world
     rooms++
     this.onMessage('rehearse', (c, on) => {
       const owner = this.people.get(c.sessionId)
@@ -119,10 +127,17 @@ class Vale extends Room {
         })
       }
     })
-    this.onMessage('battle',(c)=>{
+    this.onMessage('battle',(c, mode)=>{
       const p=this.people.get(c.sessionId)
       if(!p||this.bots.length)return
-      this.crossing.join(p,this.machine())
+      if (mode === 'bots') {
+        const extras: Player[] = []
+        for (let k = 0; k < 4; k++) { const b = this.machine(); b.stats.side = 0; extras.push(b) }
+        for (let k = 0; k < 4; k++) { const b = this.machine(); b.stats.side = 1; extras.push(b) }
+        this.crossing.join(p, this.machine(), extras)
+      } else {
+        this.crossing.join(p,this.machine())
+      }
     })
     this.onMessage('hall',(c,msg)=>{const p=this.people.get(c.sessionId);if(p)this.hall.action(p,msg,this.ticks)})
     this.onMessage('focus',(c,id)=>{const p=this.people.get(c.sessionId);if(p&&Number.isSafeInteger(id)&&id>=-1&&id<2000000)p.focus=id})
@@ -146,9 +161,9 @@ class Vale extends Room {
     })
     this.onMessage('a', (c, a) => {
       const p = this.people.get(c.sessionId)
-      if (p && (a === 'strike' || a === 'throw' || a === 'open'||a==='fire'||a==='frost')) {
-        if (p.actions.length < 4) p.actions.push(a)
-        p.action = a
+      if (p && typeof a === 'string' && ALL_ACTIONS.has(a as Action)) {
+        if (p.actions.length < 4) p.actions.push(a as Action)
+        p.action = a as Action
       }
     })
     this.onMessage('look', (c, v) => {
@@ -177,7 +192,8 @@ class Vale extends Room {
   onJoin(c: Client, o: any) {
     const id = ++this.next
     const p = makePlayer(id, c, clean(o.name) || 'Rider ' + id, [0, 1, 2].includes(o.skin) ? o.skin : 0)
-    p.stats.side=0;p.stats.job=o.job===1?1:0;p.stats.hp=bonuses(p.stats).life
+    p.stats.side=0;p.stats.job=[0,1,2,3,4].includes(o.job)?o.job:0;p.stats.hp=bonuses(p.stats).life
+    if (p.stats.job === 3) p.pet = { kind: 0, x: p.body.x + 2, z: p.body.z + 2, yaw: 0, hp: 140, max: 140, cd: 0, name: 'Timber Wolf', targetKind: '', targetId: -1 }
     if (id > 1) {
       p.body.x = Math.sin(id * 2.4) * ((id % 7) + 1) * 0.65
       p.body.z += Math.cos(id * 2.4) * ((id % 7) + 1) * 0.65
@@ -237,11 +253,15 @@ class Vale extends Room {
       return
     }
     const close = all.filter(
-      (p) => !p.stats.down && dist(p.body, site) < 44 && (p.id > 0 || this.engaged === j),
+      (p) => !p.stats.down && dist(p.body, site) < 46 && (p.id > 0 || this.engaged === j),
     )
     if (!close.length) {
       b.active = false
       b.clock = 0
+      b.castName = ''
+      b.castMax = 0
+      b.x += (site.x - b.x) * 0.08
+      b.z += (site.z - b.z) * 0.08
       if (this.ticks % HZ === 0) b.hp = Math.min(b.max, b.hp + Math.ceil(b.max * 0.025))
       if (b.hp === b.max && b.max > site.life) this.bosses[j] = fresh(j)
       return
@@ -252,22 +272,73 @@ class Vale extends Room {
       b.hp = Math.ceil((b.hp * life) / b.max)
       b.max = life
     }
+    b.phase = b.hp < b.max * 0.6 ? 2 : 1
+    const aggro = close[0]
+    // Boss stalks toward primary target within its clearing leash
+    const toTargetX = aggro.body.x - b.x, toTargetZ = aggro.body.z - b.z
+    const td = Math.hypot(toTargetX, toTargetZ)
+    if (td > 0.2) {
+      const targetYaw = Math.atan2(toTargetX, toTargetZ)
+      const dyaw = Math.atan2(Math.sin(targetYaw - b.yaw), Math.cos(targetYaw - b.yaw))
+      b.yaw += dyaw * 0.14
+    }
+    const stopDist = j ? 9.5 : 7.5
+    if (td > stopDist && b.clock <= 0) {
+      const spd = (j ? 0.22 : 0.14) * (b.phase === 2 ? 1.25 : 1)
+      const nx = b.x + (toTargetX / td) * spd, nz = b.z + (toTargetZ / td) * spd
+      const leash = j ? 16 : 12
+      if (dist({ x: nx, z: nz }, site) <= leash) {
+        b.x = nx; b.z = nz
+      }
+    }
     if (!b.active) {
       b.active = true
-      b.clock = 100
       b.kind = 1
-      b.tx = close[0].body.x
-      b.tz = close[0].body.z
+      b.clock = 90
+      b.castMax = 90
+      b.castName = j ? 'Storm Orbs' : 'Root Eruption'
+      b.tx = aggro.body.x
+      b.tz = aggro.body.z
     }
     if (--b.clock === 0) {
-      for (const p of close)
+      b.castName = ''
+      for (const p of close) {
         if (endangered(p.body, b, j)) {
-          hurt(p,b.kind===2?23:30)
+          hurt(p, b.kind === 2 ? 23 : b.kind === 3 ? 34 : 30)
+          if (b.kind === 0 || b.kind === 2 || b.kind === 3) {
+            const ox = p.body.x - b.x, oz = p.body.z - b.z, od = Math.max(0.5, Math.hypot(ox, oz))
+            const force = b.kind === 2 ? 14 : 11
+            p.body.kx = (ox / od) * force
+            p.body.kz = (oz / od) * force
+            if (p.body.vy === 0) p.body.vy = 5.2
+          } else if (b.kind === 1 && j === 0 && p.id > 0) {
+            p.body.root = Math.max(p.body.root, 45)
+          }
         }
+      }
+      // Vaela launches Storm Orbs projectiles at nearby heroes
+      if (j === 1 && (b.kind === 1 || b.kind === 3)) {
+        const targets = close.filter(p => p.id > 0).slice(0, b.kind === 3 ? 5 : 2)
+        for (const p of targets) {
+          this.adventure.shots.push({
+            id: ++this.adventure.shotSeq, kind: 5,
+            x: b.x, y: ground(b.x, b.z) + 7.5, z: b.z,
+            tx: p.body.x, ty: p.body.y + 1.2, tz: p.body.z,
+            speed: 26, color: 0x62f5ff, caster: p,
+            targetKind: 'player', targetId: p.id,
+            dmg: 14, aoe: 0, crit: false, chill: false, burn: 0, knock: 0, sunder: false, action: 'fire'
+          })
+        }
+      }
       b.clock = -1
-    } else if (b.clock < -(b.hp < b.max * 0.4 ? 32 : 65)) {
-      b.kind = (b.kind + 1) % 3
-      b.clock = b.kind === 2 ? 75 : 59
+    } else if (b.clock < -(b.phase === 2 ? 28 : 58)) {
+      const cycle = b.phase === 2 ? 4 : 3
+      b.kind = (b.kind + 1) % cycle
+      b.clock = b.kind === 2 ? 75 : b.kind === 3 ? 65 : 59
+      b.castMax = b.clock
+      b.castName = j
+        ? ['Tempest Dive', 'Storm Orbs', 'Gale Shockwave', 'Skyfury Nova'][b.kind]
+        : ['Titan Slam', 'Root Eruption', 'Earthquake', 'Call of the Grove'][b.kind]
       const q = close[Math.floor(Math.random() * close.length)]
       b.tx = q.body.x
       b.tz = q.body.z
@@ -307,7 +378,7 @@ class Vale extends Room {
     for (const p of all) {
       if(!p.instance&&p.sunder&&!--p.sunder)p.expose=0
       if (p.attack > 0) p.attack--
-      const i = p.stats.side===1?this.crossing.steer(p):p.id < 0 ? this.steerBot(p, humans[0]) : p.queue.shift()
+      const i = p.id >= 800000 ? this.crossing.steer(p) : p.id < 0 ? this.steerBot(p, humans[0]) : p.queue.shift()
       if (i) {
         p.ack = i[0]
         p.lastInput = i
@@ -359,7 +430,10 @@ class Vale extends Room {
       stats.hp,
       throwAt >= 0 && attack ? throwAt * 32 + attack : 0,
  stats.gear.reduce((bits,item,i)=>bits|((item+1)<<(5*i)),0),b.riding,stats.side,
+ stats.job | (b.form << 3) | (b.shield > 0 ? 32 : 0) | (b.divine > 0 ? 64 : 0),
+ stats.skull || 0,
     ])
+    const pets = this.adventure.activePets(all)
     for (const p of humans) {
       const peers = poses.filter(
         (v,index) =>
@@ -371,6 +445,9 @@ class Vale extends Room {
         ack: p.ack,
         peers,
         bosses: this.bosses,
+        shots: this.adventure.activeShots(p),
+        pets,
+        zones: this.adventure.activeZones(p),
         count: humans.length+this.bots.length,
         bots:this.bots.length,party:this.adventure.list(p),mobs:this.adventure.nearby(p),village:this.adventure.stores,cds:p.cds,
       })

@@ -31,7 +31,7 @@
         <h3>Appearance</h3>
         <div class="row"><button type="button" data-choice="skin" data-v="0">Voyager</button><button type="button" data-choice="skin" data-v="1">Ranger</button><button type="button" data-choice="skin" data-v="2">Warden</button></div>
         <h3>Class</h3>
-        <div class="row roles"><button type="button" data-choice="job" data-v="1">Warrior</button><button type="button" data-choice="job" data-v="0">Mage</button><button disabled>Hunter</button><button disabled>Priest</button><button disabled>Rogue</button><button disabled>Druid</button><button disabled>Paladin</button><button disabled>Warlock</button><button disabled>Shaman</button></div>
+        <div class="row roles"><button type="button" data-choice="job" data-v="1">Warrior</button><button type="button" data-choice="job" data-v="0">Mage</button><button type="button" data-choice="job" data-v="2">Druid</button><button type="button" data-choice="job" data-v="3">Hunter</button><button type="button" data-choice="job" data-v="4">Paladin</button></div>
         <p id="bio"></p><button id="play" class="gold">Enter world</button><button type="button" id="backLogin">Back</button>
       </form>
     </div>
@@ -68,12 +68,13 @@
       <div id="way"><span id="needle">➤</span><b id="range"></b></div><div id="tags"></div><div id="people"></div>
 <div id="partyAsk" hidden><div id="question"></div><button id="accept">Accept</button><button id="reject">Decline</button></div>
 <div id="peerMenu" hidden><b id="peerName"></b><button id="requestGroup">Invite / request to join</button><button id="dismiss">Cancel</button></div>
-<div id="targetFrame" hidden></div><div id="casting" hidden></div><div id="floatNum" hidden></div>
+<div id="targetFrame" hidden></div><div id="casting" hidden></div><div id="floatPool"></div><div id="floatNum" hidden></div>
 <button id="hallButton">Adventurers’ hall <kbd>K</kbd></button><div id="pickup" hidden></div><div id="boss" hidden>
         <small id="subtitle"></small>
         <h1 id="bossname"></h1>
         <div class="bar"><div id="bossbar"></div></div>
         <div id="remaining"></div>
+        <div id="bossCast" hidden></div>
       </div>
       <div id="danger"></div>
       <div id="toast" role="status"></div>
@@ -87,14 +88,16 @@
           <span><i data-lucide="sword"></i><kbd>LMB</kbd></span
           >Strike
         </button>
+        <button data-act="fire"><span><i data-lucide="flame"></i><kbd>1</kbd><b id="fireCD"></b></span><strong id="spellOne">Frostbolt</strong></button>
+        <button data-act="frost"><span><i data-lucide="snowflake"></i><kbd>2</kbd><b id="frostCD"></b></span><strong id="spellTwo">Fireball</strong></button>
+        <button id="rush" data-slot="2"><span><i data-lucide="swords"></i><kbd>3</kbd><b id="chargeCD"></b></span><strong id="spellThree">Frost Nova</strong></button>
         <button data-act="throw">
-          <span><i data-lucide="disc"></i><kbd>4</kbd></span
-          >Throw
+          <span><i data-lucide="disc"></i><kbd>4</kbd><b id="throwCD"></b></span
+          ><strong id="spellFour">Throw</strong>
         </button>
-        <button data-act="fire"><span><i data-lucide="flame"></i><kbd>1</kbd><b id="fireCD"></b></span><strong id="spellOne">Fireburst</strong></button>
-<button data-act="frost"><span><i data-lucide="snowflake"></i><kbd>2</kbd><b id="frostCD"></b></span><strong id="spellTwo">Frost</strong></button>
-<button id="rush" hidden><span><i data-lucide="swords"></i><kbd>3</kbd><b id="chargeCD"></b></span>Charge</button>
-<button data-act="dodge">
+        <button data-slot="4"><span><i data-lucide="wind"></i><kbd>5</kbd><b id="fiveCD"></b></span><strong id="spellFive">Blink</strong></button>
+        <button data-slot="5"><span><i data-lucide="flame"></i><kbd>6</kbd><b id="sixCD"></b></span><strong id="spellSix">Pyroblast</strong></button>
+        <button data-act="dodge">
           <span><i data-lucide="wind"></i><kbd>Shift</kbd></span
           >Dodge
         </button>
@@ -189,7 +192,7 @@
             <button type="button">Voyager</button><button type="button">Ranger</button
             ><button type="button">Warden</button>
           </div>
-          <label>Class<select id="jobSelect"><option value="0">Mage · Frostbolt / Fireburst</option><option value="1">Warrior · Sunder / Bulwark / Charge</option></select></label><small>Change class in Bellhaven. Press K to learn talents.</small>
+          <label>Class<select id="jobSelect"><option value="0">Mage · Frostbolt / Fireball / Blink / Ice Barrier</option><option value="1">Warrior · Sunder / Bulwark / Charge / Whirlwind</option><option value="2">Druid · Wrath / Moonfire / Cat & Bear Forms</option><option value="3">Hunter · Sniper & Jump Shots / Tame Pets</option><option value="4">Paladin · Crusader / Judgement / Bubble / Consecrate</option></select></label><small>Change class in Bellhaven. Press K to learn talents.</small>
           <button class="primary">Save adventurer</button>
         </form>
       </section>

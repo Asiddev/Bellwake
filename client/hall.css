@@ -7,8 +7,12 @@ dialog:has(#hall:not([hidden])){width:min(650px,94vw)}
 #hall .nav:first-of-type button:disabled{color:#152835;background:#ecd399;opacity:1}
 #hall .trade select{width:31%;margin:0}#hall .trade input{width:82px;margin:0}
 #hallButton{position:absolute;bottom:135px;left:32px;border-radius:19px;background:var(--glass)}
-#targetFrame,#casting{position:absolute;left:50%;transform:translateX(-50%);font-size:14px;text-align:center;background:linear-gradient(to right,#8b342cc9 var(--life),#172536cf var(--life));border:1px solid var(--line);padding:5px 15px;border-radius:6px}
-#targetFrame{top:17%;min-width:210px}#casting{bottom:22%;background:linear-gradient(to right,#966922cc var(--life),#192c36cf var(--life))}
+#targetFrame,#casting,#bossCast{position:absolute;left:50%;transform:translateX(-50%);font-size:14px;text-align:center;background:linear-gradient(to right,#8b342cc9 var(--life),#172536cf var(--life));border:1px solid var(--line);padding:5px 15px;border-radius:6px}
+#targetFrame{top:17%;min-width:225px;white-space:pre-line}#casting{bottom:22%;min-width:220px;background:linear-gradient(to right,var(--castCol,#d68f2dcc) var(--life),#192c36cf var(--life))}
+#bossCast{position:static;transform:none;margin:6px auto 0;width:min(300px,85%);font-size:12px;padding:3px 10px;background:linear-gradient(to right,#c83e26d9 var(--life),#18222fd9 var(--life))}
+#floatPool{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.fnum{position:absolute;left:52%;top:43%;font:700 28px Georgia;text-shadow:0 2px 5px #0d0a12;white-space:nowrap}
+.fnum.crit{font-size:38px;letter-spacing:.5px}
 #floatNum{position:absolute;left:54%;top:43%;font:bold 34px Georgia;text-shadow:2px 2px 3px #16131a}
 #rush span{background:radial-gradient(#985731,#361b12);color:#ffe0ae}
 @media(max-width:1000px){#hallButton{bottom:99px;left:14px;font-size:12px}#hotbar button{width:61px}}

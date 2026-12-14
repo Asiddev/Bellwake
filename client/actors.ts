@@ -123,8 +123,9 @@ export function crowd(scene: T.Scene) {
     cheap.forEach((o) => (o.count = 0))
     discs.count = 0
     labels.forEach((l) => (l.hidden = true))
-    ranking.forEach(([id, x, y, z, yaw, state, hp, flight,gear,ride,side], i) => {
+    ranking.forEach(([id, x, y, z, yaw, state, hp, flight,gear,ride,side,jobPack=0,skull=0], i) => {
       const skin = id < 0 ? (-id - 1) % 3 : (names.get(id)?.[1] ?? 0)
+      const job = jobPack & 7, form = (jobPack >> 3) & 3, shield = !!(jobPack & 32), divine = !!(jobPack & 64)
       const slot = interp.get(id)
       const u = slot ? Math.min(1.08, Math.max(0, (time - slot.t0) / Math.max(0.001, slot.t1 - slot.t0))) : 1
       const ix = slot ? slot.fx + (slot.tx - slot.fx) * u : x * 0.01
@@ -149,7 +150,8 @@ export function crowd(scene: T.Scene) {
         if (pos.z < 1 && Math.abs(pos.x) < 0.9 && Math.abs(pos.y) < 0.72) {
           const label = labels[i]
           label.hidden = false;label.dataset.id=String(id)
-          label.textContent = (names.get(id)?.[0] || 'Ally') + '  ·  ' + hp*50
+          label.textContent = (skull ? '☠ ' : '') + (names.get(id)?.[0] || 'Ally') + '  ·  ' + hp*50
+          label.style.color = skull ? '#ff7d6b' : '#cbffed'
           label.style.left = (pos.x + 1) * 50 + '%'
           label.style.top = (1 - pos.y) * 50 + '%'
         }
@@ -174,6 +176,7 @@ export function crowd(scene: T.Scene) {
           full.set(id, actor)
           actor.pivot.position.copy(dest)
         }
+        actor.setClass(job, form, shield, divine)
         actor.equip([0,1,2,3,4].map(i=>((gear>>(i*5))&31)-1))
         actor.pivot.visible = true
         actor.pivot.position.copy(dest)

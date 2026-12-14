@@ -22,7 +22,14 @@ export function enter(preview:(c:Character)=>void){
     b.classList.toggle('selected',start[k]===Number(b.dataset.v))
   }
   el('startPlace').textContent=teams[start.side]+' · '+(start.side?'Emberwatch':'Bellhaven')
-  el('bio').textContent=start.job?'Warrior · Strike to gain rage. Charge into melee and weaken enemies with Sunder.':'Mage · Open with Frostbolt to slow a target. Learn Fireburst at level 2.'
+  const bios=[
+   'Mage · Frostbolt, Fireball, Frost Nova, Pyroblast, Blink & Ice Barrier.',
+   'Warrior · 5.8 m melee cleave, Sunder, Charge, Whirlwind & Execute.',
+   'Druid · Wrath, Moonfire, Regrowth — shapeshift into 3D Cat & Bear forms!',
+   'Hunter · 46 m Sniper Shot, jump-cast Arcane Shot, Disengage & Tame Pets!',
+   'Paladin · Crusader Strike, Judgement, Hammer stun, Consecration & Divine Shield.'
+  ]
+  el('bio').textContent=bios[start.job]||bios[0]
   preview(start)
  }
  function create(){

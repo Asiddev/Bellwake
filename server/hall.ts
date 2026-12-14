@@ -8,22 +8,37 @@ export function rollover(p:Player){
  const s=p.stats
  if(s.day!==day()){s.day=day();s.claims=0;s.counts=[0,0,0]}
 }
-export function hurt(p:Player,amount:number){
+export function hurt(p:Player,amount:number,kind:'phys'|'spell'='phys'){
  const s=p.stats
- if(s.down||p.body.dash)return
- s.hp=Math.max(0,s.hp-Math.ceil(amount*(s.guard>0?.45:1)))
+ if(s.down||p.body.dash||p.body.divine>0)return
+ const attrs=bonuses(s,p.body.form)
+ if(amount<40&&Math.random()<attrs.dodgeChance){
+  p.c.send('combat',['DODGE','#a6f3ff'])
+  return
+ }
+ const armorMult=kind==='spell'?1-attrs.spellReduction*.35:1-attrs.armorReduction*.35
+ let reduced=Math.max(1,Math.ceil(amount*(s.guard>0?.45:1)*armorMult))
+ if(p.body.shield>0){
+  const absorbed=Math.min(p.body.shield,reduced)
+  p.body.shield-=absorbed;reduced-=absorbed
+  if(!reduced){p.c.send('combat',['ABSORB','#86ecff']);return}
+ }
+ s.hp=Math.max(0,s.hp-reduced)
  p.regen=150
- p.body.cast=p.body.riding=0
- if(s.job===1)s.rage=Math.min(100,s.rage+8)
+ if(!p.body.castAct){p.body.cast=p.body.castTotal=0;p.body.riding=0}
+ else p.body.riding=0
+ if(s.job===1||(s.job===2&&p.body.form===2))s.rage=Math.min(100,s.rage+8)
  s.condition=Math.max(0,s.condition-(s.hp?2:15))
- if(!s.hp)s.down=120
+ if(!s.hp){s.down=120;p.casting=null;p.body.cast=p.body.castTotal=0;p.body.castAct='';p.body.form=0;p.body.shield=0;p.body.divine=0}
  p.c.send('hurt',s.hp)
 }
 export function training(p:Player,op:string,id:number){
  const s=p.stats,life=bonuses(s).life
- if(op==='class'&&classes[id]&&id<=1){
+ if(op==='class'&&classes[id]){
    if(!near(p)||p.attack||p.regen>0)return tell(p,'Change class in Bellhaven outside combat')
-   s.job=id;s.guard=0;s.mana=bonuses(s).maxMana
+   s.job=id;s.guard=0;p.body.form=0;p.body.shield=0;p.body.divine=0;p.cds.fill(0);s.mana=bonuses(s,0).maxMana
+   if(id===3&&!p.pet)p.pet={kind:0,x:p.body.x+2,z:p.body.z+2,yaw:0,hp:140,max:140,cd:0,name:'Timber Wolf',targetKind:'',targetId:-1}
+   if(id!==3)p.pet=null
    tell(p,classes[id].name+' trained')
  }else if(op==='learn'&&talents[id]){
    if(points(s)<1||s.talents[id]>=talents[id].cap)return tell(p,'Earn more talent points by leveling up')
