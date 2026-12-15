@@ -23,11 +23,12 @@
         <button class="gold" id="createAccount">Create account</button>
         <button id="signIn">Sign in</button>
         <button id="guest" type="button">Play as guest</button>
+        <a href="/ASSETS.md" target="_blank" rel="noopener" style="color:#cab385;font-size:12px">Art &amp; music credits</a>
       </form>
+      <div id="showcase" hidden><small>HUMAN ALLIANCE</small><h1 id="profession">Warrior</h1><div id="weaponType"></div><button type="button" id="rotateHero">↻ &nbsp; Turn character</button></div>
       <form id="makeHero" class="paper" hidden>
         <h2>Create character</h2><div id="startPlace"></div>
         <label>Name<input id="heroName" required maxlength="16" pattern="[a-zA-Z0-9 _\-]+" autocomplete="off"></label>
-        <h3>Faction</h3><div class="row"><button type="button" class="selected">Human alliance</button><button disabled>Iron Legion · AI</button></div>
         <h3>Appearance</h3>
         <div class="row"><button type="button" data-choice="skin" data-v="0">Voyager</button><button type="button" data-choice="skin" data-v="1">Ranger</button><button type="button" data-choice="skin" data-v="2">Warden</button></div>
         <h3>Class</h3>
@@ -109,6 +110,7 @@
       <div class="util">
 <button id="drink" aria-label="Drink flask" title="Healing flask (F)"><i data-lucide="flask-round"></i><b id="potions"></b></button>
 <button id="home" aria-label="Recall to town" title="Recall to town (T)"><i data-lucide="house"></i></button>
+        <button id="music" title="Toggle orchestral music" aria-label="Music" aria-pressed="true">♫</button>
         <button id="audio" aria-label="Toggle sound" title="Toggle sound">
           <i data-lucide="volume-2"></i>
         </button>

@@ -1,0 +1,36 @@
+#entry:has(#makeHero:not([hidden])) {
+ --role:#efbd6e;
+ justify-content:flex-end;padding:3vh 4vw;
+ background:linear-gradient(90deg,#06142535,transparent 32%,#08101f90 79%),linear-gradient(0deg,#070d19dc,transparent 28%,transparent 75%,#07132197);
+}
+#entry[data-job="0"]{--role:#89dafa}
+#entry[data-job="2"]{--role:#81edb8}
+#entry[data-job="3"]{--role:#d5f687}
+#entry[data-job="4"]{--role:#ffcfac}
+#entry:has(#makeHero:not([hidden])) .wordmark{display:none}
+#showcase{position:absolute;left:0;bottom:3.5vh;width:54%;text-align:center;color:#fff4d8;text-shadow:0 2px 6px black}
+#showcase h1{font:600 clamp(25px,5.2vh,56px) var(--title);color:var(--role);margin:0;letter-spacing:.05em}
+#showcase small{letter-spacing:.26em;font-size:10px}
+#weaponType{font-size:14px}
+#rotateHero{display:inline-block;margin-top:10px;border-radius:24px;padding:6px 15px;border:1px solid #dbbc8688;background:#06101ac9;color:#ffe3ad;font-size:12px}
+#makeHero{width:min(43vw,425px);padding:clamp(15px,3vh,32px);background:linear-gradient(140deg,#192939f7,#0e1726f7);box-shadow:0 0 0 3px #141723,0 0 0 4px #8b7149,0 15px 60px #050612a3}
+#makeHero h2{font-size:clamp(17px,2.6vw,27px)}
+#makeHero .roles button{border-top:2px solid var(--role)}
+#makeHero .roles button:nth-child(1){--role:#ddab79}
+#makeHero .roles button:nth-child(2){--role:#82d9ff}
+#makeHero .roles button:nth-child(3){--role:#61e3b2}
+#makeHero .roles button:nth-child(4){--role:#c1e971}
+#makeHero .roles button:nth-child(5){--role:#ffabc5}
+#makeHero .roles .selected{color:var(--role);background:#0a1421;box-shadow:inset 0 0 12px color-mix(in srgb,var(--role) 34%,transparent)}
+#makeHero #bio{min-height:42px}
+#makeHero .row button{padding:10px 3px}
+#music{font-size:20px;color:#ffe9ad}
+#music[aria-pressed="false"]{opacity:.45;text-decoration:line-through}
+@media(max-height:680px){#makeHero .row button,#makeHero button{padding:6px 2px}#makeHero :is(h3,label,input,#startPlace,#bio){margin:5px 0}#makeHero #bio{font-size:12px;min-height:28px}}
+@media(max-width:720px){#makeHero{width:46vw;padding:10px}#makeHero .row button{font-size:11px}#makeHero .roles{grid-template-columns:repeat(2,1fr)}#makeHero .row:not(.roles){display:grid;grid-template-columns:1fr}#weaponType{font-size:11px}}
+@media(max-width:520px){#entry:has(#makeHero:not([hidden])){align-items:flex-end;justify-content:center}#makeHero{width:95vw;max-height:51vh}#showcase{width:100%;bottom:54vh}#showcase small,#rotateHero,#weaponType{display:none}#makeHero .row:not(.roles),#makeHero .roles{display:grid;grid-template-columns:repeat(3,1fr)}}
+#sheet.floating{position:fixed;inset:7vh min(3vw,40px) auto auto;margin:0;max-width:min(490px,93vw);max-height:80vh;overflow:auto}
+#sheet.floating::backdrop{background:none}
+.gearTip{position:fixed;z-index:999;display:block;pointer-events:none;white-space:pre-line;background:#08111df7;color:#e7edf5;border:1px solid var(--quality);box-shadow:0 10px 25px #0009;padding:13px 16px;font-size:13px;line-height:1.7;width:240px;text-align:left;border-radius:6px}
+.gearTip b{color:var(--quality);display:block;font:600 15px var(--title)}
+.gearTip em{display:block;color:#a6e2ad;font-style:normal}

@@ -29,6 +29,9 @@ export function enter(preview:(c:Character)=>void){
    'Hunter · 46 m Sniper Shot, jump-cast Arcane Shot, Disengage & Tame Pets!',
    'Paladin · Crusader Strike, Judgement, Hammer stun, Consecration & Divine Shield.'
   ]
+  el('profession').textContent=['Mage','Warrior','Druid','Hunter','Paladin'][start.job]
+  el('weaponType').textContent=['Frost & flame  ·  Crystal staff','Heavy melee  ·  Two-handed sword','Shapeshifting  ·  Grove staff','Ranged  ·  Longbow and wolf','Holy defender  ·  Warhammer'][start.job]
+  el('entry').dataset.job=String(start.job)
   el('bio').textContent=bios[start.job]||bios[0]
   preview(start)
  }
@@ -36,6 +39,7 @@ export function enter(preview:(c:Character)=>void){
    if(record?.character)Object.assign(start,record.character)
    start.side=start.race=0
    el('loginForm').hidden=true;el('makeHero').hidden=false;field('heroName').value=start.name
+   el('showcase').hidden=false
    refresh()
  }
  el('loginForm').onsubmit=async e=>{
@@ -61,7 +65,7 @@ export function enter(preview:(c:Character)=>void){
    finally{pending=false}
  }
  el('guest').onclick=()=>{key='';record=undefined;create()}
- el('backLogin').onclick=()=>{el('makeHero').hidden=true;el('loginForm').hidden=false}
+ el('backLogin').onclick=()=>{el('showcase').hidden=true;el('makeHero').hidden=true;el('loginForm').hidden=false}
  el('makeHero').onclick=e=>{
    const b=(e.target as HTMLElement).closest<HTMLElement>('[data-choice]')
    if(b){

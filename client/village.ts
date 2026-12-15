@@ -2,7 +2,9 @@ import * as T from 'three'
 import {batch,cube,cone,rock,glow,flat,piece,v} from './land'
 import {ground,random,dist} from '../shared/vale'
 import {quartermasters,houses,mira,smith,plots,caves,region,type Stores} from '../shared/adventure'
-import {adventurer} from './rigs'
+import {adventurer,model} from './rigs'
+import {mount} from './riding'
+const [anvil,guardian]=await Promise.all(['anvil','guardian'].map(model))
 
 const brown=0x59372b,trim=0x754332,clay=0xbc5037,brass=0xe9b65d,dark=0x283b47
 const sides=[-1,1]
@@ -16,6 +18,18 @@ export function village(scene:T.Scene){
   camp.add(person.pivot)
   return person
  })
+ const stables=[mount(2),mount(1)]
+ stables.forEach(({root:animal},i)=>{
+  const x=i?5.5:-4.8,z=i?78.7:79
+  animal.position.set(x,ground(x,z),z);animal.rotation.y=i?-.92:1.04
+  root.add(animal)
+ })
+ for(const [source,x,z,scale,angle] of [[anvil,4.15,71.2,.69,.6],[guardian,-4,62,1.9,.55],[guardian,4,62,1.9,-.55]] as const){
+   const prop=source.scene.clone()
+   prop.position.set(x,ground(x,z)+scale*.92,z);prop.scale.setScalar(scale);prop.rotation.y=angle
+   prop.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=o.receiveShadow=true})
+   root.add(prop)
+ }
  const logs=batch(camp,cube,800),tents=batch(camp,cone,170),stonework=batch(camp,rock,330)
  for(let j=0;j<106;j++){
    const a=j*.0593,x=78+Math.sin(a)*16,z=116+Math.cos(a)*15
@@ -210,6 +224,10 @@ export function village(scene:T.Scene){
   }
   root.visible=dist(player,{x:0,z:78})<145
   if(!root.visible)return
+  for(const stable of stables){
+    stable.root.visible=dist(stable.root.position,player)<53
+    if(stable.root.visible)stable.step(clock,dt,false,false)
+  }
   folk.forEach((human,i)=>{
    const p=human.pivot.position
    if(i>=2){p.x=[4,-15,17,-4][i-2]+Math.sin(clock*.68+i)*2.5;p.y=ground(p.x,p.z)}

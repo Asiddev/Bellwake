@@ -63,7 +63,9 @@ export function outfit(spine:T.Object3D,skin:number){
  scarf.frustumCulled=false
  spine.add(scarf)
  let time=skin
- return (dt:number,running:boolean)=>{
+ return (dt:number,running:boolean,cloak:boolean)=>{
+   gear.visible=scarf.visible=!cloak
+   if(cloak)return
    time+=dt*5
    for(let i=0;i<p.count;i++){
      const t=Math.floor(i/2)/9,w=i%2-.5

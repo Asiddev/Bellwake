@@ -5,12 +5,14 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {flat,glow,piece,cube,v,rock,cone} from './land'
 import {colors,items} from '../shared/adventure'
 import {sentinel} from './sentinel'
+import {wardrobe} from './regalia'
 import {rider} from './riding'
 import {outfit} from './outfit'
 import {ground} from '../shared/vale'
 const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
 export function model(id:string){return loader.loadAsync('/models/'+id+'.glb')}
-const moves=['Idle_Loop','Sword_Combo_A','Sword_Combo_B','Sword_Combo_C','Throw','Interact','Idle_Talking_Loop','Roll','Death01','Jog_Fwd_Loop','Leap','Spell_Simple_Shoot','Walk_Loop','Sprint_Loop','Yes','Idle_FoldArms_Loop']
+const moves=['Idle_Loop','Sword_Combo_A','Sword_Combo_B','Sword_Combo_C','Throw','Interact','Idle_Talking_Loop','Roll','Death01','Jog_Fwd_Loop','Leap','Spell_Simple_Shoot','Walk_Loop','Sprint_Loop','Yes','Idle_FoldArms_Loop','Sword_Slam','Sword_Lunge','Sword_Dash','Spin_Whirlwind_Loop','Shield_Block','Sword_Idle','Sword_Sweep','Jump_Land']
+const [meshSword,meshHammer,helm]=await Promise.all(['sword','hammer','helmet'].map(model))
 const library=Promise.all(moves.map(f=>model('animations/universal/'+f)))
 const rigs=await Promise.all(['man','woman'].map(async sex=>{
  const [base,...packs]=await Promise.all([model('characters/'+sex),...['hair','peasant','ranger'].map(n=>model('wear/'+sex+'/'+n))])
@@ -105,6 +107,8 @@ export function adventurer(skin:number,traveler=true,side=0){
  const mixer=new T.AnimationMixer(body)
  const actions=Object.fromEntries(clips.map(a=>[a.name,mixer.clipAction(a)]))
  const hand=body.getObjectByName('hand_r')!,handL=body.getObjectByName('hand_l')!,spine=body.getObjectByName('spine_02')!,headBone=body.getObjectByName('Head')!
+ const clothes=wardrobe(spine,headBone,handL,helm.scene)
+ const bow=clothes.bow
  if(side){body.scale.setScalar(1.46);sentinel(body)}
  const animateOutfit=traveler&&!side?outfit(spine,skin):null
  body.traverse(m=>{
@@ -116,12 +120,18 @@ export function adventurer(skin:number,traveler=true,side=0){
  // Warrior Greatsword (default weapon)
  const sword=new T.Group()
  hand.add(sword);sword.position.y=.065;sword.rotation.set(0,0,Math.PI/2)
- const edge=flat(0xc4cfd2),guard=flat(0xcc9343)
- const steel=piece(sword,bladeShape,edge,0,.57,0,.061,.58,.024)
- piece(sword,cube,guard,0,.112,0,.32,.048,.074)
- piece(sword,cube,flat(0x533329),0,0,0,.037,.29,.041)
- piece(sword,rock,guard,0,-.15,0,.051,.063,.05)
- const spark=piece(sword,cube,glow(0xfff3bf),0,.55,0,.008,.8,.035)
+ const edge=glow(0xffe2ae),guard=flat(0xd9a048)
+ const steel=meshSword.scene.clone();steel.rotation.y=Math.PI/2;sword.add(steel)
+ steel.position.y=.048
+ const cross=new T.TorusGeometry(.166,.023,6,17,Math.PI)
+ piece(sword,cross,guard,0,.142,0,1,.52,1)
+ piece(sword,bladeShape,edge,0,.186,0,.05,.078,.054)
+ const spark=piece(sword,bladeShape,edge,0,.735,0,.018,.426,.039)
+ const crest=new T.Group();sword.add(crest)
+ for(const s of [-1,1]){
+   piece(crest,bladeShape,guard,s*.087,.38,0,.06,.276,.045).rotation.z=-s*.32
+   piece(crest,bladeShape,edge,s*.093,.386,.016,.028,.23,.04).rotation.z=-s*.32
+ }
  // Mage / Druid Staff
  const staff=new T.Group();hand.add(staff);staff.position.y=.05;staff.rotation.set(0,0,Math.PI/2)
  piece(staff,new T.CylinderGeometry(.026,.022,1.65,7),flat(0x5c3624),0,.45,0)
@@ -129,13 +139,9 @@ export function adventurer(skin:number,traveler=true,side=0){
  const staffGem=piece(staff,bladeShape,glow(0x6ae8ff),0,1.32,0,.07,.12,.07)
  // Paladin Warhammer
  const hammer=new T.Group();hand.add(hammer);hammer.position.y=.065;hammer.rotation.set(0,0,Math.PI/2)
- piece(hammer,new T.CylinderGeometry(.028,.026,1.15,7),flat(0x6b4528),0,.38,0)
- piece(hammer,cube,flat(0xd6a649),0,.96,0,.38,.2,.22)
- piece(hammer,bladeShape,glow(0xfff3a3),0,.96,.12,.08,.11,.03)
- // Hunter Longbow & Quiver
- const bow=new T.Group();handL.add(bow);bow.position.set(0,.05,.04);bow.rotation.set(0,Math.PI/2,Math.PI/2)
- piece(bow,new T.TorusGeometry(.42,.024,5,18,Math.PI),flat(0x704224),0,0,0)
- piece(bow,cube,glow(0xc9f3ff),0,-.02,0,.008,.82,.008)
+ const hammerModel=meshHammer.scene.clone()
+ hammerModel.scale.set(.55,.584,.82);hammer.add(hammerModel)
+ const hammerCore=piece(hammer,bladeShape,edge,0,.8,0,.144,.146,.145)
  const quiver=new T.Group();spine.add(quiver);quiver.position.set(-.12,.08,-.23);quiver.rotation.z=.32
  piece(quiver,new T.CylinderGeometry(.065,.05,0.44,7),flat(0x61361f),0,0,0)
  for(const a of [-.02,0,.02])piece(quiver,cone,glow(0xfce699),a,.26,a,.02,.08,.02)
@@ -177,7 +183,7 @@ export function adventurer(skin:number,traveler=true,side=0){
   hammer.visible=job===4
   bow.visible=quiver.visible=job===3
   mageRobe.visible=job===0
-  warPlate.visible=job===1
+  warPlate.visible=job===1&&!clothes.cape.visible
   druidHorns.visible=job===2
   paladinHalo.visible=job===4
   bubble.visible=shield||divine
@@ -189,6 +195,7 @@ export function adventurer(skin:number,traveler=true,side=0){
   if(last===str)return
   last=str
   const [,head,cloak,,blade]=ids
+  clothes.wear(ids,curJob)
   const ranger=cloak>=0||curJob===3||curJob===4||curJob===1
   const hair=['Hair_Man_TiedUp','Hair_Woman_Long','Hair_Man_SidePart'][skin]
   const hood=head===9?'Penitent_Cowl':(head===5||curJob===3)?'Ranger_Hood':'Wayfarer_Hood'
@@ -196,25 +203,42 @@ export function adventurer(skin:number,traveler=true,side=0){
    if(side&&m instanceof T.SkinnedMesh){m.visible=false;return}
    const part=m.userData.part
    if(!part)return
-   m.visible=part===hair&&head<0&&curJob!==3||part==='Beard_Short'&&skin===2||part===hood&&(head>=0||curJob===3)||
+   m.visible=part===hair&&head<0&&curJob!==3||part==='Beard_Short'&&skin===2||part===hood&&!clothes.mask.visible&&(head>=0||curJob===3)||
     (ranger?/^Ranger_(Arms|Body|Pauldron|Belt_1|Feet|Legs|Bracers)$/.test(part):part.startsWith('Peasant_'))
   })
   seal.visible=ids[0]>=0
-  edge.color.set(blade<0?'#98a7b0':colors[items[blade].tier]);spark.visible=blade>=0
-  steel.scale.x=blade<0?.048:.084
-  sword.scale.setScalar(blade<0?.79:1.05)
+  const quality=items[blade]?.tier??0
+  edge.color.set(blade<0?'#98a7b0':colors[quality]);spark.visible=blade>=0
+  crest.visible=quality>=2
+  hammerCore.visible=blade>=0
+  hammerModel.scale.x=blade<0?.5:.68+quality*.052
+  steel.scale.set(.98+quality*.085,.645+quality*.04,.73+quality*.115)
+  sword.scale.setScalar(blade<0?.95:1.06)
+  staff.scale.setScalar(blade<0?1:1.1)
+  staffGem.scale.set(.065+.012*quality,.11+.019*quality,.068+.012*quality)
  }
  equip([-1,-1,-1,-1,-1])
  function event(name:string,duration:number){
   const map:Record<string,string>={Cheer:'Yes','1H_Melee_Attack_Slice_Horizontal':'Sword_Combo_'+['A','B','C'][combo%3],Spell:'Spell_Simple_Shoot'}
   if(name.startsWith('1H'))combo++
+  if(!duration){timer=0;forced='';return}
   forced=map[name]||name;timer=duration
   actions[forced]?.reset().setDuration(duration)
  }
  const ride=rider(pivot,body,sword)
- function step(dt:number,state:number,heading:number,air:boolean,riding=0){
+ let gaitTime=0,wasAir=false
+ function step(dt:number,state:number,heading:number,air:boolean,riding=0,speed=0,strafe=0,backwards=false){
+  gaitTime+=dt
+  if(wasAir&&!air&&!riding&&timer<=0&&!state)event('Jump_Land',.26)
+  wasAir=air
+  clothes.cape.rotation.x=(state===1?.38:.032)+.035*Math.sin(gaitTime*4)
+  clothes.cape.rotation.z=.045*Math.sin(gaitTime*3)
+  if(traveler){
+    sword.visible=curJob===1&&!riding;staff.visible=(curJob===0||curJob===2)&&!riding
+    hammer.visible=curJob===4&&!riding;bow.visible=curJob===3&&!riding
+  }
   timer-=dt
-  animateOutfit?.(dt,state===1||state===3||state===4)
+  animateOutfit?.(dt,state===1||state===3||state===4,clothes.cape.visible)
   if(staff.visible)staffGem.rotation.y+=dt*3
   if(bubble.visible)bubble.rotation.y+=dt*1.8
   if(curJob===2&&curForm===1&&!riding){
@@ -227,20 +251,36 @@ export function adventurer(skin:number,traveler=true,side=0){
    shadeObj.position.y=ground(pivot.position.x,pivot.position.z)-pivot.position.y+.08
    return
   }
-  const name=riding?'Idle_Loop':state===5?'Death01':state===4?'Roll':timer>0?forced:state===3||air?'Leap':state===2?'Throw':state===1?'Jog_Fwd_Loop':state===7?'Idle_Talking_Loop':state===8?'Idle_FoldArms_Loop':'Idle_Loop'
+  const name=riding?'Idle_Loop':state===5?'Death01':state===4?'Roll':timer>0?forced:state===3||air?'Leap':state===9?'Spell_Simple_Shoot':state===2?curJob===1||curJob===4?'Sword_Sweep':'Throw':state===1?speed>9?'Sprint_Loop':speed>0&&speed<5?'Walk_Loop':'Jog_Fwd_Loop':state===7?'Idle_Talking_Loop':state===8?'Idle_FoldArms_Loop':'Idle_Loop'
   const next=actions[name]||actions.Idle_Loop
   if(next!==current){
    current?.fadeOut(.12)
    if(name==='Roll')next.setDuration(.34)
-   if(name==='Jog_Fwd_Loop')next.setDuration(.61)
+   if(name==='Jog_Fwd_Loop')next.setDuration(.63)
+   if(name==='Walk_Loop')next.setDuration(.76)
+   if(name==='Sprint_Loop')next.setDuration(.58)
+   if(name==='Leap')next.setDuration(.87)
    if(name==='Death01'){next.setLoop(T.LoopOnce,1);next.clampWhenFinished=true}
    next.reset().fadeIn(.115).play();current=next
   }
-  const delta=Math.PI-heading-body.rotation.y
+  if(name==='Walk_Loop'||name==='Jog_Fwd_Loop'||name==='Sprint_Loop'){
+    next.timeScale=Math.abs(next.timeScale)*(backwards?-1:1)
+  }
+  const delta=Math.PI-heading-body.rotation.y+(riding||timer>0?0:strafe)
   body.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-dt*21))
   wing.visible=state===3;wing.rotation.y=body.rotation.y
   shadeObj.position.y=ground(pivot.position.x,pivot.position.z)-pivot.position.y+.08
   mixer.update(dt)
+  if(!riding&&curJob===1&&sword.visible){
+   // Meet the grip with the off hand while leaving the authored swing intact.
+   const upper=body.getObjectByName('upperarm_l')!,lower=body.getObjectByName('lowerarm_l')!
+   const target=sword.localToWorld(v(0,-.105,0))
+   for(let pass=0;pass<3;pass++)for(const joint of [lower,upper]){
+     const a=joint.worldToLocal(handL.getWorldPosition(v())).normalize()
+     const b=joint.worldToLocal(target.clone()).normalize()
+     joint.quaternion.multiply(new T.Quaternion().setFromUnitVectors(a,b))
+   }
+  }
   ride(riding,dt,state===1,air)
   if(curJob!==1)sword.visible=false
  }

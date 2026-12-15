@@ -2,7 +2,7 @@ import {chests,dist,ground,target,start,sites,HZ,DT,clamp,type Action,type Point
 import {inWilderness} from '../shared/arena.ts'
 import {quartermasters,kits,bonuses,mira,smith,caves,region,exit,plots,items,pools,dens,beasts,wares,recipes,stage,townRank,type Mob,type Member,type Stores} from '../shared/adventure.ts'
 import {hurt,training,rollover} from './hall.ts'
-import {classes,mobHealth,hunts,spellbook,druidCatSpells,druidBearSpells} from '../shared/guild.ts'
+import {classes,mobHealth,hunts,needsEnemy,spellbook,druidCatSpells,druidBearSpells} from '../shared/guild.ts'
 import type {Player} from './main.ts'
 
 export type ServerShot={
@@ -218,41 +218,46 @@ export class Adventure {
   }
  }
  attackGroup(p:Player){
-  return this.group(p).filter(q=>q.instance===p.instance&&!q.stats.down&&dist(q.body,p.body)<24)
+  const allies=p.instance===-1?this.pvpPool.filter(q=>q.stats.side===p.stats.side):this.group(p)
+  return allies.filter(q=>q.instance===p.instance&&!q.stats.down&&dist(q.body,p.body)<=24)
  }
  charge(p:Player){
    const b=p.body
-   if(p.stats.job!==1||p.cds[2]||b.rush||b.vy||b.dash||p.attack)return tell(p,'Charge needs a Warrior on the ground and a ready cooldown')
+   if(p.focus<0)return tell(p,'Select an enemy first')
+   const bear=p.stats.job===2&&b.form===2,slot=bear?3:2,range=bear?24:28
+   if((p.stats.job!==1&&!bear)||p.cds[slot]||b.rush||b.vy||b.dash||b.root||b.stun||p.attack||p.casting||p.stats.down)return tell(p,'Charge requires solid footing and a ready cooldown')
    let best=Infinity,point:Point|undefined,r=2.1
    const consider=(pt:Point,id:number,stop:number)=>{
      if(p.focus>=0&&id!==p.focus)return
      const d=dist(pt,b)
      const front=((pt.x-b.x)*Math.sin(b.yaw)-(pt.z-b.z)*Math.cos(b.yaw))/Math.max(.01,d)
-     if(front>.28&&d>=8&&d<=25&&d<best){point=pt;best=d;r=stop}
+     if(front>.28&&d>=6&&d<=range&&d<best){point=pt;best=d;r=stop}
    }
    for(const m of this.mobs)if(m.hp&&m.instance===p.instance&&m.kind!==10+p.stats.side)consider(m,m.i+2,2.1)
    for(let i=0;i<sites.length;i++)if(this.bosses[i]?.hp)consider({x:this.bosses[i].x,z:this.bosses[i].z},i,sites[i].r+1)
-   if(inWilderness(b))for(const q of this.pvpPool)if(q!==p&&!q.stats.down&&(!p.team||q.team!==p.team)&&inWilderness(q.body))consider(q.body,10000+q.id,2.0)
-   if(!point)return tell(p,'Face a living enemy 8–25 m away')
+   for(const q of this.pvpPool)if(this.canFight(p,q))consider(q.body,10000+q.id,2.0)
+   if(!point)return tell(p,'Face a living enemy 6–'+range+' m away')
    b.tx=b.x+(point.x-b.x)*(1-r/best);b.tz=b.z+(point.z-b.z)*(1-r/best)
    b.cast=b.castTotal=b.riding=0;b.castAct='';p.casting=null;b.rush=Math.ceil((best-r)/44*HZ)+1
-   p.cds[2]=HZ*10;p.stats.rage=Math.min(100,p.stats.rage+30)
+   p.cds[slot]=HZ*(bear?9:10);p.stats.rage=Math.min(100,p.stats.rage+(bear?25:30))
    p.c.send('rush',b)
    if(p.focus>=2&&p.focus<10000){
     const m=this.mobs.find(q=>q.i+2===p.focus&&q.instance===p.instance&&q.hp>0)
     if(m)m.cold=Math.max(m.cold,Math.round(HZ*1.5))
-   }else if(p.focus>=10000&&inWilderness(b)){
-    const q=this.pvpPool.find(v=>10000+v.id===p.focus&&!v.stats.down&&inWilderness(v.body))
-    if(q&&this.canFight(p,q)&&!q.body.divine&&!q.body.dash){q.body.stun=Math.max(q.body.stun,Math.round(HZ*1.5));if(!q.stats.skull)p.stats.skull=HZ*90}
+   }else if(p.focus>=10000){
+    const q=this.pvpPool.find(v=>10000+v.id===p.focus)
+    if(q&&this.canFight(p,q)&&!q.body.divine&&!q.body.dash){q.body.stun=Math.max(q.body.stun,Math.round(HZ*1.5));if(!p.instance&&!q.stats.skull)p.stats.skull=HZ*90}
    }
  }
  // Recheck eligibility on impact. A projectile can outlive the party, border or session.
  private canFight(p:Player,q:Player){
-  return p!==q&&!p.instance&&!q.instance&&!p.stats.down&&!q.stats.down&&(!p.team||p.team!==q.team)
-   &&inWilderness(p.body)&&inWilderness(q.body)&&this.pvpPool.includes(p)&&this.pvpPool.includes(q)
+  if(p===q||p.stats.down||q.stats.down||p.instance!==q.instance)return false
+  if(p.instance===-1)return p.stats.side!==q.stats.side&&this.pvpPool.includes(p)&&this.pvpPool.includes(q)
+  return !p.instance&&(!p.team||p.team!==q.team)&&inWilderness(p.body)&&inWilderness(q.body)
+    &&this.pvpPool.includes(p)&&this.pvpPool.includes(q)
  }
  private findPvpTarget(p:Player,maxRange:number,arcCos=.25){
-  if(p.instance||!inWilderness(p.body))return undefined
+  if(p.instance!==-1&&!inWilderness(p.body))return undefined
   const b=p.body,dx=Math.sin(b.yaw),dz=-Math.cos(b.yaw)
   if(p.focus>=10000){
    return this.pvpPool.find(v=>10000+v.id===p.focus&&this.canFight(p,v)&&dist(b,v.body)<=maxRange)
@@ -279,7 +284,7 @@ export class Adventure {
   hurt(victim,dmg,kind)
   if(hp===victim.stats.hp)return {dmg:0,crit:false}
   if(sunder){victim.expose=Math.min(5,victim.expose+1);victim.sunder=HZ*12}
-  if(!victim.stats.skull)attacker.stats.skull=HZ*90
+  if(!attacker.instance&&!victim.stats.skull)attacker.stats.skull=HZ*90
   if(chill)victim.body.slow=Math.max(victim.body.slow,HZ*3)
   if(stunTicks>0)victim.body.stun=Math.max(victim.body.stun,stunTicks)
   if(rootTicks>0)victim.body.root=Math.max(victim.body.root,rootTicks)
@@ -293,7 +298,7 @@ export class Adventure {
   return {dmg:hp-victim.stats.hp,crit}
  }
  private pvpBounty(attacker:Player,victim:Player){
-  if(victim.stats.down){
+  if(victim.stats.down&&victim.instance===0){
    const bounty=victim.stats.skull?150:75
    attacker.stats.gold+=bounty;attacker.stats.xp+=90
    attacker.c.send('reward',{source:'☠ Wilderness PK · '+victim.name,share:bounty,xp:90,id:-1,detail:'PvP Bounty claimed!',split:1})
@@ -326,7 +331,7 @@ export class Adventure {
     if(val<score){score=val;locked=m}
    }
   }
-  if(!locked&&p.focus>=2)locked=this.mobs.find(m=>m.hp&&m.instance===p.instance&&m.i+2===p.focus&&dist(b,m)<=maxRange)
+  if(!locked&&p.focus>=2)locked=this.mobs.find(m=>m.hp&&m.instance===p.instance&&m.kind!==10+p.stats.side&&m.i+2===p.focus&&dist(b,m)<=maxRange)
   return {j,locked,inRange}
  }
  private applyEnemyDamage(p:Player,enemy:{stacks:number,sunder:number,hp:number,max:number},raw:number,sunder:boolean,allowCrit:boolean,isExecute=false){
@@ -372,10 +377,13 @@ export class Adventure {
  }
  hit(p:Player,a:Action,bosses:Boss[],fromCast=false){
   const b=p.body,s=p.stats,job=s.job,war=job===1,dru=job===2,hun=job===3,pal=job===4
+  if(p.id>0&&p.focus<0&&needsEnemy(job,b.form,a))return tell(p,'Select an enemy first')
   if(!fromCast&&(p.attack||p.casting||b.dash||b.rush||b.stun>0))return
   const {list,slot}=this.slotFor(p,a)
   const sp=slot>=0?list[slot]:undefined
+  if(!sp&&a!=='strike'&&a!=='throw'||s.down)return
   if(sp&&p.cds[slot]>0)return
+  if(sp?.cast&&!sp.moveCast&&(b.run||b.vy||b.dash))return tell(p,'Stand still to cast '+sp.name)
   const attrs=bonuses(s,b.form)
   if(a==='blink'&&job===0){
    if(s.mana<sp!.cost)return tell(p,'Not enough mana')
@@ -421,7 +429,7 @@ export class Adventure {
    if(sp!.costType==='rage')s.rage-=sp!.cost
    p.cds[slot]=Math.ceil(sp!.cool*HZ*(1-attrs.haste));p.attack=12
    const healAmt=Math.round(sp!.base+attrs.spell*1.4)
-   for(const q of this.attackGroup(p)){
+   for(const q of (b.form===2?[p]:this.attackGroup(p))){
     const before=q.stats.hp
     q.stats.hp=Math.min(bonuses(q.stats,q.body.form).life,before+healAmt)
     q.c.send('heal',q.stats.hp-before)
@@ -446,14 +454,17 @@ export class Adventure {
    p.cds[slot]=Math.ceil(sp!.cool*HZ*(1-attrs.haste))
    const dx=Math.sin(b.yaw),dz=-Math.cos(b.yaw)
    b.kx=-dx*24;b.kz=-dz*24;b.vy=6.0;b.root=b.slow=0
-   const {j,locked}=this.findTargets(p,a,bosses,20,.1)
+   const {j,locked}=p.focus<0?{j:-1,locked:undefined}:this.findTargets(p,a,bosses,sp!.range,.1)
+   const rival=p.focus>=10000?this.findPvpTarget(p,sp!.range,.1):undefined
+   if(rival){const r=this.hitPlayer(p,rival,sp!.base+attrs.physical,false,true,a,true,0)
+    p.c.send('hit',[-1,r.dmg,a,[rival.body.x,rival.body.z],r.crit?1:0])}
    if(locked){const r=this.hitMob(p,locked,sp!.base+attrs.physical,false,true,true,0);p.c.send('hit',[-1,r.dmg,a,[locked.x,locked.z],r.crit?1:0])}
    if(j>=0){const r=this.hitBoss(p,j,bosses,sp!.base+attrs.physical,false,true,0);p.c.send('hit',[j,r.dmg,a,null,r.crit?1:0])}
    p.c.send('fx',['disengage',b.x,b.y,b.z]);return
   }
   if(a==='tame'&&hun){
    if(s.mana<sp!.cost)return tell(p,'Not enough mana')
-   const {locked}=this.findTargets(p,a,bosses,24,.15)
+   const locked=p.focus>=2?this.findTargets(p,a,bosses,24,.15).locked:undefined
    if(locked&&locked.kind<=3&&!fromCast){
     const castTicks=Math.max(5,Math.round(sp!.cast*HZ*(1-attrs.haste)))
     b.riding=0;b.cast=castTicks;b.castTotal=castTicks;b.castAct='Tame '+beasts[locked.kind].name;b.summon=0
@@ -478,10 +489,15 @@ export class Adventure {
    if(!p.pet)return tell(p,'Summon or tame a pet first (6)')
    if(s.mana<sp!.cost)return tell(p,'Not enough mana')
    const {j,locked}=this.findTargets(p,a,bosses,32,.1)
-   if(!locked&&j<0)return tell(p,'Face an enemy within 32 m')
+   const rival=!locked&&j<0?this.findPvpTarget(p,32,.1):undefined
+   if(!locked&&j<0&&!rival)return tell(p,'Face an enemy within 32 m')
    s.mana-=sp!.cost;p.cds[slot]=Math.ceil(sp!.cool*HZ*(1-attrs.haste));p.attack=12
    const raw=sp!.base+attrs.physical*1.5
-   if(locked){
+   if(rival){
+    p.pet.x=rival.body.x-1;p.pet.z=rival.body.z;p.pet.targetKind='player';p.pet.targetId=rival.id
+    const r=this.hitPlayer(p,rival,raw,false,true,a,false,0)
+    p.c.send('hit',[-1,r.dmg,a,[rival.body.x,rival.body.z],r.crit?1:0])
+   }else if(locked){
     p.pet.x=locked.x-1.2;p.pet.z=locked.z-1.2;p.pet.targetKind='mob';p.pet.targetId=locked.i
     const r=this.hitMob(p,locked,raw,false,true,false,0)
     p.c.send('hit',[-1,r.dmg,a,[locked.x,locked.z],r.crit?1:0])
@@ -494,11 +510,14 @@ export class Adventure {
   }
   if(a==='dashcat'&&dru&&b.form===1){
    const {j,locked}=this.findTargets(p,a,bosses,22,.2)
-   const pt=locked||(j>=0?bosses[j]:undefined)
+   const rival=!locked&&j<0?this.findPvpTarget(p,22,.2):undefined
+   const pt=locked||(j>=0?bosses[j]:rival?.body)
    if(!pt)return tell(p,'Face a target within 22 m')
    p.cds[slot]=Math.ceil(sp!.cool*HZ*(1-attrs.haste))
    const dx=pt.x-b.x,dz=pt.z-b.z,d=Math.max(1,Math.hypot(dx,dz))
    b.kx=dx/d*32;b.kz=dz/d*32;b.vy=4.8
+   if(rival){const r=this.hitPlayer(p,rival,sp!.base+attrs.physical,false,true,a,true,0)
+    p.c.send('hit',[-1,r.dmg,a,[rival.body.x,rival.body.z],r.crit?1:0])}
    if(locked){const r=this.hitMob(p,locked,sp!.base+attrs.physical,false,true,true,0);p.c.send('hit',[-1,r.dmg,a,[locked.x,locked.z],r.crit?1:0])}
    if(j>=0){const r=this.hitBoss(p,j,bosses,sp!.base+attrs.physical,false,true,0);p.c.send('hit',[j,r.dmg,a,null,r.crit?1:0])}
    return
@@ -516,7 +535,7 @@ export class Adventure {
     const res=this.hitBoss(p,i,bosses,dmg,false,true,0)
     p.c.send('hit',[i,res.dmg,a,null,res.crit?1:0])
    }
-   if(inWilderness(b))for(const q of this.pvpPool)if(q!==p&&!q.stats.down&&(!p.team||q.team!==p.team)&&inWilderness(q.body)&&dist(b,q.body)<=10){
+   for(const q of this.pvpPool)if(this.canFight(p,q)&&dist(b,q.body)<=10){
     const res=this.hitPlayer(p,q,dmg,false,true,a,true,0,false,0,HZ*3.5)
     p.c.send('hit',[-1,res.dmg,a,[q.body.x,q.body.z],res.crit?1:0])
    }
@@ -540,14 +559,14 @@ export class Adventure {
   const maxRange=sp?sp.range:(a==='strike'?attrs.meleeRange:hun?38:32)
   const arcCos=whirlwind?-2:melee?0.05:0.25
   const pvpVictim=p.focus>=10000?this.findPvpTarget(p,maxRange,arcCos):undefined
-  const {j,locked,inRange}=pvpVictim?{j:-1,locked:undefined,inRange:[]}:this.findTargets(p,a,bosses,maxRange,arcCos)
-  const wildFallback=!pvpVictim&&!locked&&j<0&&p.focus<0?this.findPvpTarget(p,maxRange,arcCos):undefined
+  const {j,locked,inRange}=pvpVictim&&!whirlwind?{j:-1,locked:undefined,inRange:[]}:this.findTargets(p,a,bosses,maxRange,arcCos)
+  const wildFallback=whirlwind&&!pvpVictim&&!locked&&j<0?this.findPvpTarget(p,maxRange,arcCos):undefined
   const rival=pvpVictim||wildFallback
   if(!whirlwind&&!locked&&j<0&&!rival){
-   if(sp||a==='strike')tell(p,melee?'Move into melee range ('+maxRange.toFixed(1)+' m)':'Face a target in range')
+   tell(p,melee?'Move into melee range ('+maxRange.toFixed(1)+' m)':'Face an enemy within '+maxRange+' m')
    return
   }
-  if(whirlwind&&!inRange.length&&j<0&&!rival)return tell(p,'No enemies within cleave reach')
+  if(whirlwind&&!inRange.length&&j<0&&!rival&&!this.pvpPool.some(q=>this.canFight(p,q)&&dist(b,q.body)<=maxRange))return tell(p,'No enemies within cleave reach')
   if(!fromCast&&sp&&sp.cast>0){
    const castTicks=Math.max(4,Math.round(sp.cast*HZ*(1-attrs.haste)))
    const targetId=rival?10000+rival.id:j>=0?j:locked?locked.i+2:-1
@@ -588,7 +607,7 @@ export class Adventure {
     const res=this.hitBoss(p,i,bosses,raw,false,true,0)
     p.c.send('hit',[i,res.dmg,a,null,res.crit?1:0])
    }
-   if(inWilderness(b))for(const q of this.pvpPool)if(q!==p&&!q.stats.down&&(!p.team||q.team!==p.team)&&inWilderness(q.body)&&dist(b,q.body)<=maxRange){
+   for(const q of this.pvpPool)if(this.canFight(p,q)&&dist(b,q.body)<=maxRange){
     const res=this.hitPlayer(p,q,raw,false,true,a,false,0)
     p.c.send('hit',[-1,res.dmg,a,[q.body.x,q.body.z],res.crit?1:0])
    }
@@ -620,7 +639,7 @@ export class Adventure {
    return
   }
   if(a==='strike'&&war){
-   const hitList=inRange.slice(0,3)
+   const hitList=locked?[locked,...inRange.filter(m=>m!==locked).slice(0,2)]:[]
    for(const m of hitList){
     const res=this.hitMob(p,m,m===locked?raw:raw*.7,false,true,false,0)
     p.c.send('hit',[-1,res.dmg,a,[m.x,m.z],res.crit?1:0])
@@ -649,9 +668,9 @@ export class Adventure {
    p.stats.xp=Math.min(1800,p.stats.xp)
    if(p.stats.guard)p.stats.guard--
    if(p.casting){
-    if(p.stats.down||(!p.casting.moveCast&&(p.body.run||p.body.vy>0||p.body.dash))){
+    if(p.stats.down||p.body.stun||(!p.casting.moveCast&&(p.body.run||p.body.vy||p.body.dash))){
      p.casting=null;p.body.cast=p.body.castTotal=0;p.body.castAct=''
-     p.c.send('note','Cast interrupted')
+     p.c.send('interrupt',true);p.c.send('note','Cast interrupted')
     }else if(--p.casting.left<=0){
      const done=p.casting;p.casting=null;p.body.cast=p.body.castTotal=0;p.body.castAct=''
      const prevFocus=p.focus
@@ -673,7 +692,7 @@ export class Adventure {
     if(pet.targetKind==='boss'){const b=this.bosses[pet.targetId];if(b&&b.hp)tgt=b}
     else if(pet.targetKind==='mob'){const m=this.mobs.find(q=>q.i===pet.targetId&&q.instance===p.instance&&q.hp>0);if(m)tgt=m}
     else if(pet.targetKind==='player'){
-     pvpTgt=this.pvpPool.find(q=>q.id===pet.targetId&&!q.stats.down&&inWilderness(q.body))
+     pvpTgt=this.pvpPool.find(q=>q.id===pet.targetId&&this.canFight(p,q))
      if(pvpTgt)tgt={x:pvpTgt.body.x,z:pvpTgt.body.z,hp:pvpTgt.stats.hp}
     }
     const goal=tgt||{x:p.body.x-Math.cos(p.body.yaw)*2.1,z:p.body.z-Math.sin(p.body.yaw)*2.1}
@@ -715,7 +734,7 @@ export class Adventure {
      const r=this.hitBoss(z.owner,j,this.bosses,z.dmg,false,true,0)
      z.owner.c.send('hit',[j,r.dmg,'fire',null,r.crit?1:0])
     }
-    if(inWilderness(z))for(const q of this.pvpPool)if(q!==z.owner&&!q.stats.down&&(!z.owner.team||q.team!==z.owner.team)&&inWilderness(q.body)&&dist(q.body,z)<=z.r){
+    if(z.instance===z.owner.instance)for(const q of this.pvpPool)if(this.canFight(z.owner,q)&&dist(q.body,z)<=z.r){
      const r=this.hitPlayer(z.owner,q,z.dmg,false,true,'consecrate',false,0)
      z.owner.c.send('hit',[-1,r.dmg,'fire',[q.body.x,q.body.z],r.crit?1:0])
     }
@@ -766,7 +785,7 @@ export class Adventure {
       this.rewardMobKill(m)
      }else dot.ticks=0
     }else if(dot.targetKind==='player'){
-     const tp=this.pvpPool.find(q=>q.id===dot.targetId&&!q.stats.down&&inWilderness(q.body))
+     const tp=this.pvpPool.find(q=>q.id===dot.targetId&&this.canFight(dot.caster,q))
      if(tp&&this.canFight(dot.caster,tp)){
       const hp=tp.stats.hp
       hurt(tp,dot.dmg,'spell')
@@ -817,6 +836,11 @@ export class Adventure {
    if(sh.kind===5){if(sh.dmg>0)hurt(tp,sh.dmg,'spell');return}
    const res=this.hitPlayer(p,tp,sh.dmg,sh.sunder,sh.crit,sh.action,sh.chill,sh.burn,false,sh.action==='hoj'?HZ*2.5:0,0,sh.knock)
    p.c.send('hit',[-1,res.dmg,sh.action,[tp.body.x,tp.body.z],res.crit?1:0])
+   if(sh.aoe&&res.dmg)for(const q of this.pvpPool){
+     if(q===tp||!this.canFight(p,q)||dist(q.body,tp.body)>sh.aoe)continue
+     const splash=this.hitPlayer(p,q,sh.dmg*.5,false,false,sh.action,false,0)
+     p.c.send('hit',[-1,splash.dmg,sh.action,[q.body.x,q.body.z],0])
+   }
    return
   }
   if(sh.targetKind==='boss'){

@@ -54,7 +54,7 @@ test('Warrior Charge resolves in melee, spends rage, stacks Sunder, boosts allie
  assert.ok(Math.abs(dist(a.body,sites[0])-7)<.01)
  world.hit(a,'fire',bosses)
  assert.equal(a.stats.rage,20);assert.equal(bosses[0].stacks,1)
- b.body.z=10
+ b.body.z=10;b.focus=0
  const hp=bosses[0].hp
  world.hit(b,'throw',bosses);assert.equal(hp-bosses[0].hp,38)
  for(let n=0;n<6;n++){a.cds[0]=0;a.attack=0;a.stats.rage=20;world.hit(a,'fire',bosses)}

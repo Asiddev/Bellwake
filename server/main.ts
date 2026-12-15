@@ -24,6 +24,7 @@ import {
 } from '../shared/vale.ts'
 
 import {contested,inWilderness,WILD_Z} from '../shared/arena.ts'
+import {bracket} from '../shared/guild.ts'
 import {Crossing} from './arena.ts'
 import {Hall,hurt} from './hall.ts'
 import {Adventure} from './adventure.ts'
@@ -146,11 +147,16 @@ class Vale extends Room {
     this.onMessage('battle',(c, mode)=>{
       const p=this.people.get(c.sessionId)
       if(!p||this.bots.length)return
-      if (mode === 'bots') {
+      if (mode === 'bots' && !this.crossing.clock) {
         const extras: Player[] = []
         for (let k = 0; k < 4; k++) { const b = this.machine(); b.stats.side = 0; extras.push(b) }
         for (let k = 0; k < 4; k++) { const b = this.machine(); b.stats.side = 1; extras.push(b) }
-        this.crossing.join(p, this.machine(), extras)
+        const foe=this.machine()
+        // Give each team every class, with the player filling their own role.
+        const roles=[0,1,2,3,4].filter(job=>job!==p.stats.job)
+        extras.forEach((b,i)=>b.stats.job=i<4?roles[i]:i-4)
+        foe.stats.job=4
+        this.crossing.join(p,foe,extras)
       } else {
         this.crossing.join(p,this.machine())
       }
@@ -163,8 +169,7 @@ class Vale extends Room {
  })
  this.onMessage('do',(c,data)=>{
   const p=this.people.get(c.sessionId)
-  if(p&&Array.isArray(data)&&p.instance===-1&&data[0]==='charge'&&!p.stats.down){if(p.focus>=0&&p.focus<10000)this.adventure.charge(p)
-    else this.crossing.charge(p);return}
+  if(p&&Array.isArray(data)&&p.instance===-1&&data[0]==='charge'){this.adventure.charge(p);return}
   if(p&&Array.isArray(data)&&p.instance!==-1){this.adventure.bosses=this.bosses;this.adventure.command(p,data[0],data[1])}
  })
  this.onMessage('i', (c, i) => {
@@ -247,12 +252,7 @@ class Vale extends Room {
     }
   }
   use(p:Player,a:Action){
- if(p.instance===-1){
-  if(a==='open')this.adventure.loot(p)
-  else if(p.focus>=0&&p.focus<10000)this.adventure.hit(p,a,this.bosses)
-  else this.crossing.hit(p,a)
-  return
- }
+ if(p.instance===-1&&a==='open'){this.adventure.loot(p);return}
  if(a==='open'){this.adventure.interact(p);return}
  const j=this.adventure.hit(p,a,this.bosses)
  if(j!==undefined&&this.bots.length){
@@ -397,7 +397,7 @@ class Vale extends Room {
       dz = center.z + Math.cos(a) * r - p.body.z
     const d = Math.max(1, Math.hypot(dx, dz)),
       b = this.bosses[enemy]
-    if (b && this.ticks % 36 === i % 36 && dist(center, p.body) < 38) p.action = 'throw'
+    if (b && this.ticks % 36 === i % 36 && dist(center, p.body) < 38) {p.focus=enemy;p.action='throw'}
     const yaw = site ? Math.atan2(site.x - p.body.x, p.body.z - site.z) : Math.atan2(dx, -dz)
     const dodge = b && b.clock === 5 && i % 4 !== 0
     return [this.ticks, dx / d, dz / d, yaw, false, false, !!dodge, d > 12]
@@ -406,13 +406,13 @@ class Vale extends Room {
     this.ticks++
     const humans = [...this.people.values()]
     if (!humans.length) return
-    this.adventure.pvpPool = [...humans, ...this.pkers]
+    this.adventure.pvpPool = [...humans, ...this.pkers, ...this.crossing.bots]
     this.adventure.tick(this.adventure.pvpPool)
  this.crossing.tick()
  const all = [...humans, ...this.bots, ...this.pkers]
  if(this.crossing.waiting.length&&this.crossing.bots.length<11){
    const next=this.crossing.waiting[0]
-   if(!this.crossing.clock||this.crossing.tier===(next.stats.xp<900?1:2)){
+   if(!this.crossing.clock||this.crossing.tier===bracket(next.stats.xp)){
      this.crossing.waiting.shift()
      this.crossing.join(next,this.machine())
    }
@@ -456,7 +456,7 @@ class Vale extends Room {
           p.staleTicks++
           const carry: Input = [p.ack, p.lastInput[1], p.lastInput[2], p.lastInput[3], false, p.lastInput[5], false, p.lastInput[7]]
           move(p.body, carry, this.world)
-        } else if ((p.body.dash || p.body.cast || p.body.rush || p.body.vy || p.body.cool || p.body.stamina < 100 || p.body.run))
+        } else if ((p.body.root || p.body.stun || p.body.frozen || p.body.slow || p.body.kx || p.body.kz || p.body.dash || p.body.cast || p.body.rush || p.body.vy || p.body.cool || p.body.stamina < 100 || p.body.run))
           move(p.body, [0, 0, 0, p.body.yaw, false, false, false, false], this.world)
         if (p.actions.length) {
           for (const act of p.actions.splice(0, 2)) this.use(p, act)
@@ -476,7 +476,7 @@ class Vale extends Room {
       Math.round(b.y * 100),
       Math.round(b.z * 100),
       Math.round(b.yaw * 100),
-      stats.down ? 5 : b.dash ? 4 : b.glide ? 3 : attack ? 2 : b.run ? 1 : 0,
+      stats.down ? 5 : b.castAct ? 9 : b.dash ? 4 : b.glide ? 3 : attack ? 2 : b.run ? 1 : 0,
       stats.hp,
       throwAt >= 0 && attack ? throwAt * 32 + attack : 0,
  stats.gear.reduce((bits,item,i)=>bits|((item+1)<<(5*i)),0),b.riding,stats.side,

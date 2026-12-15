@@ -44,6 +44,9 @@ try{
  await a.walk({x:-2,z:71.8});await a.walk({x:-27,z:71.8})
  const deadline=Date.now()+8500
  while(a.state().stats.wild<2&&Date.now()<deadline){
+  const pt=a.state().body
+  const target=a.state().mobs.filter(m=>m[3]>0).sort((m,n)=>Math.hypot(m[1]-pt.x,m[2]-pt.z)-Math.hypot(n[1]-pt.x,n[2]-pt.z))[0]
+  if(target)a.r.send('focus',target[0]+2)
   a.act('fire');await wait(780);a.act('throw');await wait(810)
  }
  assert.ok(a.state().stats.wild>=2)

@@ -54,6 +54,9 @@ import { land, piece, glow, flat, cube, v } from './land'
 import { titan } from './titans'
 import { hero, crowd } from './actors'
 import { drawMap, compass } from './atlas'
+import './armory.css'
+import {needsEnemy} from '../shared/guild'
+import {speak,toggleMusic,musicOn,score,skillSound,sample} from './audio'
 import { toggle, tone, muted, wake } from './audio'
 const $ = (s: string) => document.getElementById(s)!
 const input = (s: string) => $(s) as HTMLInputElement
@@ -78,7 +81,11 @@ const icons = () =>
       X,
     },
   })
+let previewTurn=0,previewTarget=0
+$('rotateHero').onclick=()=>{previewTarget+=Math.PI*.5}
+$('music').onclick=()=>{toggleMusic();soundIcon()}
 function soundIcon() {
+  $('music').setAttribute('aria-pressed',String(musicOn))
   $('audio').innerHTML = muted ? '<i data-lucide="volume-x"></i>' : '<i data-lucide="volume-2"></i>'
   icons()
 }
@@ -191,7 +198,10 @@ function tab(id: string) {
   input('code').value = room?.roomId || ''
 }
 function show(id: string) {
-  clear()
+  const floating=['bag','quest','hall'].includes(id)
+  if(!floating)clear()
+  if(sheet.open&&sheet.classList.contains('floating')!==floating)sheet.close()
+  sheet.classList.toggle('floating',floating)
   for (const n of document.querySelectorAll<HTMLElement>('section')) n.hidden = n.id !== id
   $('notice').textContent = ''
   if (id === 'realm') tab(room ? 'invite' : 'join')
@@ -202,7 +212,7 @@ function show(id: string) {
   }
   if(id==='hall'){hall.open();hall.render(snap)}
   panels(snap)
-  if (!sheet.open) sheet.showModal()
+  if (!sheet.open)floating?sheet.show():sheet.showModal()
 }
 function close() {
   if (!entry) sheet.close()
@@ -505,6 +515,7 @@ async function connect(code: string, pw: string, hostKey = '') {
     next.onMessage('gone', (id) => roster.delete(id))
     next.onMessage('s', (s: Snap) => {
       if (room !== next) return
+      if(s.body.riding!==snap.body.riding)void sample('battle-sword-unsheathe2',.42,s.body.riding?.75:1.2)
       snap = s
       const oldX = body.x + recon.x, oldY = body.y + recon.y, oldZ = body.z + recon.z
       pending = pending.filter((i) => i[0] > s.ack)
@@ -526,7 +537,8 @@ async function connect(code: string, pw: string, hostKey = '') {
       })
     })
     next.onMessage('board',d=>hall.receive(d))
-    next.onMessage('rush',b=>{body={...b};heading=yaw=b.yaw;autoStrike=true;shake=.1;tone(120,.55,.3,730)})
+    next.onMessage('interrupt',()=>{casting=0;queue='';avatar.event('Spell',0)})
+    next.onMessage('rush',b=>{skillSound(1,'charge');avatar.event('Sword_Dash',.46);body={...b};heading=yaw=b.yaw;autoStrike=true;shake=.1;tone(120,.55,.3,730)})
     next.onMessage('summon',id=>{avatar.event('Spell',1.5);tone(310,1.45,.2,720)})
     next.onMessage('heal',n=>{if(n>0)floatText('+'+n*50,'#80f9b5')})
     next.onMessage('aura',job=>{auraTime=clock+.82;aura.material.color.set(classes[job]?.color[1]||'#ffdf71');tone(498,.55,.22,842)})
@@ -534,8 +546,9 @@ async function connect(code: string, pw: string, hostKey = '') {
       const sec=ticks/30
       casting=sec
       $('casting').style.setProperty('--castCol',col||'#d68f2d')
-      avatar.event('Spell',sec)
-      tone(340,.2,.14,520)
+      const a=activeSpells().find(s=>s.name===name)?.action||'fire'
+      avatar.event(a==='execute'?'Sword_Slam':a==='whirlwind'?'Spin_Whirlwind_Loop':snap.stats.job===3?'Throw':'Spell',sec)
+      skillSound(snap.stats.job,a)
     })
     next.onMessage('fx',([kind,x,y,z])=>{
       if(kind==='nova')spawnRing(x,y,z,10,0x88eeff,.6)
@@ -647,6 +660,24 @@ function activeSpells(){
  if(j===2)return body.form===1?druidCatSpells:body.form===2?druidBearSpells:spellbook[2]
  return spellbook[j]||spellbook[0]
 }
+function rejectSkill(reason:Parameters<typeof speak>[0],message:string){
+  speak(reason,skin);toast(message,1.4)
+}
+function checkSkill(which:string){
+ const {job,mana,rage}=snap.stats,sp=activeSpells().find(s=>s.action===which)
+ if(needsEnemy(job,body.form,which)){
+   const enemy=target.current(snap)
+   if(!enemy){rejectSkill('target','Select an enemy · Click or Tab');return false}
+   const distance=dist(body,enemy),max=sp?.range??bonuses(snap.stats,body.form).meleeRange
+   if(distance>max+(enemy.id<2&&which!=='charge'?enemy.r:0)||which==='charge'&&distance<6){
+    rejectSkill('range',which==='charge'?'Charge requires 6–'+max+' m':'Out of range · '+max+' m');return false
+   }
+ }
+ if(sp?.costType==='mana'&&mana<sp.cost){rejectSkill('mana','Not enough mana');return false}
+ if(sp?.costType==='rage'&&rage<sp.cost){rejectSkill('rage','Need '+sp.cost+' rage');return false}
+ if(sp?.cast&&!sp.moveCast&&(body.run||body.vy)){rejectSkill('move','Stand still to cast '+sp.name);return false}
+ return true
+}
 function act(which: Action) {
   if(!connected||snap.stats.down||body.dash||body.stun>0)return
   if(which!=='open'&&(casting>0||body.cast>0||body.rush)){
@@ -655,7 +686,8 @@ function act(which: Action) {
   }
   const sp=activeSpells().find(s=>s.action===which)
   const slot=activeSpells().findIndex(s=>s.action===which)
-  if(slot>=0&&snap.cds[slot]>0)return
+  if(slot>=0&&snap.cds[slot]>0)return rejectSkill('busy',sp!.name+' · '+(snap.cds[slot]/30).toFixed(1)+'s')
+  if(which!=='open'&&!checkSkill(which))return
   if(sp&&sp.cast>0){
     // Server starts authoritative cast bar on 'a'
     room?.send('a',which)
@@ -664,13 +696,15 @@ function act(which: Action) {
   if (which !== 'open') {
     const melee=which==='strike'||(snap.stats.job===1&&which==='fire')||which==='whirlwind'||which==='execute'||(snap.stats.job===2&&body.form>0)||(snap.stats.job===4&&which==='fire')
     casting = which==='throw'?.55:melee?.42:.35
-    avatar.event(melee?'1H_Melee_Attack_Slice_Horizontal':which==='throw'?'Throw':'Spell', casting)
+    skillSound(snap.stats.job,which)
+    avatar.event(which==='fire'&&snap.stats.job===1?'Sword_Lunge':which==='frost'&&snap.stats.job===1?'Shield_Block':melee?'1H_Melee_Attack_Slice_Horizontal':which==='throw'||snap.stats.job===3?'Throw':'Spell', casting)
   }
   room?.send('a', which)
 }
 function slotAct(index:number){
  const sp=activeSpells()[index]
  if(!sp)return
+ if(index===3)repeatAt=clock+.46
  if(sp.action==='charge')charge()
  else act(sp.action as Action)
 }
@@ -697,10 +731,11 @@ sheet.onclose=()=>room?.send('hall',['close'])
 $('hallButton').onclick=()=>show('hall')
 function charge(){
  if(snap.stats.job!==1&&!(snap.stats.job===2&&body.form===2))return
- if(!target.current(snap)){const enemy=target.cycle(snap);if(enemy)turn(enemy.x,enemy.z)}
+ if(!checkSkill('charge'))return
+ if(snap.cds[body.form===2?3:2])return rejectSkill('busy','Charge is cooling down')
  command('charge')
 }
-$('rush').onclick=charge
+$('rush').onclick=()=>slotAct(2)
 $('bagButton').onclick=()=>show('bag')
 $('drink').onclick=()=>command('flask')
 $('home').onclick=()=>command('home')
@@ -733,8 +768,8 @@ function battle(bots=false){
  if(snap.bots){toast('End the raid rehearsal first');return}
  room?.send('battle',bots?'bots':true)
 }
-$('battleKey').onclick=()=>battle(false)
-$('battleKey').title='Click or Enter: Skyreach Crossing · Shift+Enter: 5v5 Bot Brawl!'
+$('battleKey').onclick=()=>battle(true)
+$('battleKey').title='Click or Shift+Enter for a 5v5 bot brawl. Enter for a standard match.'
 window.addEventListener('keydown', (e) => {
   if(entry)return
   if (sheet.open) {
@@ -745,8 +780,9 @@ window.addEventListener('keydown', (e) => {
       (e.code === 'KeyB' || e.code === 'KeyI' || e.code === 'KeyC') && !$('bag').hidden ||
       (e.code === 'KeyJ' || e.code === 'KeyL') && !$('quest').hidden ||
       e.code === 'KeyO' && !$('realm').hidden
-    ) close()
-    return
+    ) {close();return}
+    if(!sheet.classList.contains('floating'))return
+    if(e.code==='Escape'){close();e.preventDefault();return}
   }
   if (e.repeat) return
   if (['Space', 'Tab', 'ShiftLeft', 'Escape'].includes(e.code)) e.preventDefault()
@@ -792,6 +828,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code))
 window.addEventListener('blur', clear)
 surface.oncontextmenu = (e) => e.preventDefault()
+let repeatAt=0
 let orbit=false,autoRun=false,autoStrike=false,heading=0,preferredZoom=zoom,queue='',queueUntil=0
 const target=targets(scene,id=>room?.send('focus',id),roster)
 function turn(x:number,z:number){lock=false;orbit=false;heading=yaw=Math.atan2(x-body.x,body.z-z)}
@@ -837,8 +874,8 @@ surface.onpointerup = (e) => {
     else if(hit.target){
       turn(hit.target.x,hit.target.z)
       autoStrike=right
-      if(!right)act('strike')
-    }else if(!right)act('strike')
+      lock=true
+    }else if(!right){target.select(-1);autoStrike=lock=false;queue=''}
    }
   }
   mouseBoth=false
@@ -885,7 +922,7 @@ function tick() {
   move(body, i, physics)
   if(queue&&clock>queueUntil)queue=''
   if(queue&&casting<=0&&!body.cast&&!body.rush){const skill=queue as Action;queue='';act(skill)}
-  else if(down('Digit4'))slotAct(3)
+  else if(down('Digit4')&&tracking&&!snap.cds[3]&&!body.cast&&casting<=0&&clock>repeatAt){repeatAt=clock+.3;slotAct(3)}
   else if(autoStrike&&tracking&&dist(tracking,body)<(tracking.id<2?tracking.r+bonuses(snap.stats,body.form).meleeRange:bonuses(snap.stats,body.form).meleeRange+.4)&&casting<=0&&!body.cast&&!body.rush)act('strike')
 }
 const groundLoot=new T.InstancedMesh(new T.OctahedronGeometry(.28),glow(0xffdf78),30)
@@ -924,14 +961,14 @@ function hudSkills(){
  $('experience').title=s.xp+' experience'
  $('spellTwo').parentElement!.style.opacity='1'
  $('overlay').classList.toggle('battle',!!snap.match)
- $('battleKey').textContent=snap.match?'Leave match · Enter':snap.waiting?'Cancel queue · Enter':'Skyreach · Enter (Shift+Enter: 5v5 Bots)'
+ $('battleKey').textContent=snap.match?'Leave match · Enter':snap.waiting?'Cancel queue · Enter':'⚔  5v5 Bot Brawl   ·   Shift + Enter'
  const cast=$('casting')
  const activeCast=body.cast>0
  cast.hidden=!activeCast&&!s.guard&&!body.shield&&!body.divine&&!body.riding&&!autoRun&&!!s.condition
  if(activeCast){
   const tot=body.castTotal||(body.summon?45:30)
   cast.style.setProperty('--life',(100-100*body.cast/tot)+'%')
-  cast.textContent=(body.castAct?body.castAct:'Calling '+(body.summon===2?'Starstripe':'bay horse'))+' · '+(body.cast/30).toFixed(1)+'s'
+  cast.textContent=(body.castAct?body.castAct:'Calling '+(body.summon===2?'Starstripe':'warhorse'))+' · '+(body.cast/30).toFixed(1)+'s'
  }else{
   cast.style.setProperty('--life','0%')
   cast.textContent=body.divine?'Divine Shield · '+Math.ceil(body.divine/30)+'s':body.shield?'Ice Barrier · '+Math.round(body.shield*50)+' absorb':s.guard?'Bulwark · '+Math.ceil(s.guard/30)+'s':!s.condition?'Broken gear · repair at Tomas':body.riding?'V / U · Dismount':'Y · Auto-run'
@@ -941,7 +978,7 @@ function ui() {
   const st = snap.stats,
     bs = snap.bosses
   $('name').textContent = user
-  const max=bonuses(st).life
+  const max=bonuses(st,body.form).life
   $('life').textContent = st.hp*50 + ' / '+max*50
   $('hp').style.width = st.hp/max*100 + '%'
   $('pickup').hidden=clock>pickupUntil
@@ -1009,7 +1046,7 @@ function render(now: number) {
   clock += dt
   acc += dt
   casting -= dt
-  if (!entry && connected && !sheet.open && !snap.stats.down) {
+  if (!entry && connected && (!sheet.open||sheet.classList.contains('floating')) && !snap.stats.down) {
     const turnKeys = +down('KeyD') - +down('KeyA')
     const strafe = right || lock || down('AltLeft')
     if (!strafe && turnKeys) heading += turnKeys * 2.87 * dt
@@ -1032,10 +1069,17 @@ function render(now: number) {
     p = avatar.pivot.position
   p.copy(dest)
   const state = snap.stats.down ? 5 : body.dash ? 4 : body.glide ? 3 : body.run ? 1 : 0
-  avatar.setClass(snap.stats.job, body.form, body.shield > 0, body.divine > 0)
-  avatar.equip(snap.stats.gear)
+  if(!entry){
+   avatar.setClass(snap.stats.job,body.form,body.shield>0,body.divine>0)
+   avatar.equip(snap.stats.gear)
+   void score(snap.match||inWilderness(body)||snap.bosses.some(b=>b.active&&dist(b,body)<50)?'hope':'dungeon')
+  }
   const visYaw = body.dash || body.rush ? body.yaw : heading
-  avatar.step(dt, state, visYaw, Math.abs(body.vy) > 0.5,body.riding)
+  const sideSpeed=body.vx*Math.cos(visYaw)+body.vz*Math.sin(visYaw)
+  const forward=body.vx*Math.sin(visYaw)-body.vz*Math.cos(visYaw)
+  const backwards=forward<-.4
+  const lean=state===1?Math.atan2(sideSpeed,Math.abs(forward))*(backwards?.72:-.72):0
+  avatar.step(dt,state,entry?Math.PI-previewTurn:visYaw,Math.abs(body.vy)>.5,body.riding,Math.hypot(body.vx,body.vz),lean,backwards)
   const near = sites.reduce((r, s, i) => (snap.bosses[i].hp ? Math.min(r, dist(body, s)) : r), 999)
   raidCam += (clamp((42 - near) / 30, 0, 1) - raidCam) * (1 - Math.exp(-dt * 3))
   const pitch = tilt - raidCam * 0.21
@@ -1078,12 +1122,16 @@ function render(now: number) {
    aura.scale.setScalar(body.cast?1.5+Math.sin(clock*6)*.25:body.rush?1.45:1+(.82-auraTime+clock)*9)
   }
   if(entry){
-    if(creating){
+    if(creating&&!$('makeHero').hidden){
       avatar.pivot.position.set(0,ground(0,84),84)
-      avatar.body.rotation.y=.16
-      camera.position.set(-1.4,10.62,87.9)
-      camera.lookAt(-.7,10.24,84)
+      previewTurn+=(previewTarget-previewTurn)*(1-Math.exp(-dt*8))
+      avatar.body.rotation.y=previewTurn+.12
+      const narrow=innerWidth<=520,distance=narrow?6.7:3.85
+      camera.position.set(0,10.56,84+distance)
+      camera.lookAt(0,narrow?8.41:9.96,84)
+      camera.setViewOffset(innerWidth,innerHeight,narrow?0:innerWidth*.23,0,innerWidth,innerHeight)
     }else{
+      if(camera.view?.enabled)camera.clearViewOffset()
       camera.position.set(-15+Math.sin(clock*.12)*6,24,47)
       camera.lookAt(12,11,0)
     }
@@ -1109,10 +1157,11 @@ requestAnimationFrame(render)
 const chosen=await enter(c=>{
  creating=true
  avatar.pivot.removeFromParent()
- avatar=hero(c.skin,true,c.side);avatar.setClass(c.job);scene.add(avatar.pivot)
+ avatar=hero(c.skin,true,c.side);avatar.setClass(c.job);avatar.equip([-1,-1,-1,-1,-1]);scene.add(avatar.pivot)
+ previewTarget=0
 })
 user=chosen.name;skin=chosen.skin;side=chosen.side;job=chosen.job
-entry=false;avatar.body.rotation.y=Math.PI
+camera.clearViewOffset();entry=false;avatar.body.rotation.y=Math.PI
 $('overlay').hidden=false
 if (requested || locked) {
   input('joinCode').value = requested || ''

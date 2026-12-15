@@ -1,11 +1,10 @@
 let ctx: AudioContext | undefined,
-  master: GainNode,
-  beat = 0
+  master: GainNode
 export let muted = localStorage.bellwakeSound === 'off'
 export function toggle() {
   muted = !muted
   localStorage.bellwakeSound = muted ? 'off' : 'on'
-  if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.32, ctx.currentTime, 0.05)
+  if(ctx)master.gain.setTargetAtTime(muted ? 0 : 0.32, ctx.currentTime, 0.05)
 }
 export function tone(f: number, d = 0.22, g = 0.26, to = f, delay = 0, type: OscillatorType = 'sine') {
   if (!ctx || muted) return
@@ -45,19 +44,64 @@ export function wake() {
     master = ctx.createGain()
     master.gain.value = muted ? 0 : 0.32
     master.connect(ctx.destination)
-    setInterval(() => {
-      if (document.hidden || muted) return
-      const bass = [146.83, 110, 130.81, 98][Math.floor(beat / 8) % 4]
-      if (beat % 8 === 0) {
-        tone(bass, 5, 0.077)
-        tone(bass * 1.5, 4, 0.045)
-      }
-      const n = [2, 3, 0, 4, 4.5, 0, 3, 0, 2, 0, 0, 6, 4, 3, 0, 0][beat++ % 16]
-      if (n) {
-        tone(bass * n, 2, 0.047)
-        tone(bass * n * 2, 1, 0.016)
-      }
-    }, 560)
+    window.speechSynthesis?.getVoices()
+    score('hope')
   }
   if (ctx.state === 'suspended') void ctx.resume()
+}
+const samples=new Map<string,Promise<AudioBuffer>>()
+let track='',current:AudioBufferSourceNode|undefined,channel:GainNode|undefined
+export let musicOn=localStorage.bellwakeMusic!=='off'
+let requested='hope'
+export function toggleMusic(){
+ musicOn=!musicOn
+ localStorage.bellwakeMusic=musicOn?'on':'off'
+ score(requested)
+}
+function loadSample(name:string){
+ if(!samples.has(name))samples.set(name,fetch('/audio/'+name+'.mp3').then(r=>r.arrayBuffer()).then(b=>ctx!.decodeAudioData(b)))
+ return samples.get(name)!
+}
+export async function score(name:string){
+ requested=name
+ if(!ctx||track===(musicOn?name:''))return
+ track=musicOn?name:''
+ if(current&&channel){
+   channel.gain.setTargetAtTime(0,ctx.currentTime,.39);current.stop(ctx.currentTime+2)
+   current=undefined
+ }
+ if(!musicOn)return
+ try{
+  const pcm=await loadSample(name)
+  if(track!==name||current)return
+  const src=ctx.createBufferSource(),amp=ctx.createGain()
+  src.buffer=pcm;src.loop=true
+  src.connect(amp).connect(master)
+  amp.gain.value=0;amp.gain.setTargetAtTime(.69,ctx.currentTime,.65)
+  src.start();current=src;channel=amp
+ }catch{track=''}
+}
+export async function sample(name:string,level=.74,speed=1){
+ if(!ctx||muted)return
+ try{
+   const pcm=await loadSample(name)
+   const src=ctx.createBufferSource(),amp=ctx.createGain()
+   src.buffer=pcm;src.playbackRate.value=speed
+   amp.gain.value=level;src.connect(amp).connect(master);src.start()
+ }catch{}
+}
+let spokenAt=-5000
+export function speak(reason:'target'|'range'|'busy'|'move'|'mana'|'rage',skin:number){
+ const synth=window.speechSynthesis
+ if(!synth||muted||performance.now()-spokenAt<2800||synth.speaking)return
+ const voice=synth.getVoices().find(v=>v.localService&&v.lang.startsWith('en')&&(skin===1?/Zira|Samantha|Hazel/i:/David|Mark|Daniel/i).test(v.name))||synth.getVoices().find(v=>v.localService&&v.lang.startsWith('en'))
+ if(!voice)return
+ const line=new SpeechSynthesisUtterance({target:'I need a target.',range:"I'm out of range.",busy:"I can't do that yet.",move:'I have to stand still.',mana:'I need more mana.',rage:'I need more rage.'}[reason])
+ line.voice=voice;line.volume=.46;line.rate=1.06;line.pitch=skin===1?.96:.8
+ synth.speak(line);spokenAt=performance.now()
+}
+export function skillSound(job:number,a:string){
+ const special:Record<string,string>={nova:'magic1',blink:'magic2',divine:'magic4',barrier:'magic3',charge:'battle-sword-unsheathe2',regrowth:'magic4',consecrate:'battle-spell',whirlwind:'battle-swing3',execute:'battle-sword-unsheathe2'}
+ const key=special[a]||(a==='strike'?'battle-swing':job===0?(a==='fire'?'battle-magic1':'magic3'):job===1?'battle-swing3':job===3?'battle-swing':job===2?'magic2':'battle-spell')
+ void sample(key,.77,a==='pyro'?.66:a==='nova'?.83:job===3?1.36:.94+Math.random()*.1)
 }

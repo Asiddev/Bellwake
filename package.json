@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
+    "prestart": "npm run build",
     "start": "node --experimental-strip-types server/main.ts",
-    "play": "npm run build && npm start",
+    "play": "npm start",
     "test": "node --experimental-strip-types --test tests/vale.test.ts tests/systems.test.ts",
     "battle": "node --experimental-strip-types tests/battle.ts",
     "party": "node --experimental-strip-types tests/party.ts",

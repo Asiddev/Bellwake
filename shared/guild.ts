@@ -2,6 +2,12 @@ export type SpellDef={
  key:string,action:string,name:string,cast:number,cool:number,cost:number,costType:'mana'|'rage'|'none',
  range:number,base:number,info:string,color:string,moveCast?:boolean
 }
+export function needsEnemy(job:number,form:number,action:string){
+ if(action==='strike'||action==='charge'||action==='throw')return true
+ if(action==='fire')return true
+ if(action==='frost')return job!==1&&!(job===2&&form===2)
+ return ['pyro','execute','killcmd','dashcat','hoj'].includes(action)
+}
 export const spellbook:Record<number,SpellDef[]>={
  0:[
   {key:'1',action:'fire',name:'Frostbolt',cast:1.0,cool:1.5,cost:14,costType:'mana',range:36,base:88,color:'#7ce8ff',info:'1.0s cast · Fires a homing frost lance that chills enemies (-45% speed for 4s).'},

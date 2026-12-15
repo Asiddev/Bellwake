@@ -21,6 +21,7 @@ async function join(i: number) {
     i === 0 ? await client.create('vale', options) : await client.joinById(bots[0].room.roomId, options)
   const bot: (typeof bots)[number] = { room, seq: 0, prev: 0, loot: 0 }
   bots.push(bot)
+  room.send('focus',0)
   room.onMessage('*', (t, s) => {
     if (t === 'loot' && s[0] === 7) bot.loot++
     if (t !== 's') return
