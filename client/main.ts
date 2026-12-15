@@ -1,6 +1,7 @@
 import './style.css'
 import './hall.css'
 import {crossing} from './arena'
+import {inWilderness} from '../shared/arena'
 import {enter} from './entry'
 import {targets} from './focus'
 import {classes,points,spellbook,druidCatSpells,druidBearSpells,type Board} from '../shared/guild'
@@ -270,6 +271,7 @@ $('details').onsubmit = (e) => {
   localStorage.bellwakeSkin = String(skin)
   avatar.pivot.removeFromParent()
   avatar = hero(skin,true,side)
+  avatar.setClass(Number(input('jobSelect').value))
   scene.add(avatar.pivot)
   room?.send('look', { name: user, skin })
   const job=Number(input('jobSelect').value)
@@ -791,7 +793,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.code))
 window.addEventListener('blur', clear)
 surface.oncontextmenu = (e) => e.preventDefault()
 let orbit=false,autoRun=false,autoStrike=false,heading=0,preferredZoom=zoom,queue='',queueUntil=0
-const target=targets(scene,id=>room?.send('focus',id))
+const target=targets(scene,id=>room?.send('focus',id),roster)
 function turn(x:number,z:number){lock=false;orbit=false;heading=yaw=Math.atan2(x-body.x,body.z-z)}
 function approach(angle:number,goal:number,speed:number){
  return angle+Math.atan2(Math.sin(goal-angle),Math.cos(goal-angle))*speed
@@ -820,8 +822,8 @@ surface.onpointermove = (e) => {
 surface.onpointerup = (e) => {
   if(dragging&&drag<5){
    let best=Infinity,pick=0
-   if(right&&!snap.match)for(const [id,x,y,z] of snap.peers){
-    if(id<=0||snap.rivals?.some(q=>q[0]===id))continue
+   if(right&&!snap.match&&!inWilderness(body))for(const [id,x,y,z] of snap.peers){
+    if(id<=0||id>=700000||snap.rivals?.some(q=>q[0]===id))continue
     const point=v(x/100,y/100+1.3,z/100),depth=point.distanceTo(camera.position)
     point.project(camera)
     const radius=Math.max(13,innerHeight/depth)

@@ -23,7 +23,7 @@ import {
   type Stats,
 } from '../shared/vale.ts'
 
-import {contested} from '../shared/arena.ts'
+import {contested,inWilderness,WILD_Z} from '../shared/arena.ts'
 import {Crossing} from './arena.ts'
 import {Hall,hurt} from './hall.ts'
 import {Adventure} from './adventure.ts'
@@ -81,6 +81,7 @@ class Vale extends Room {
  hall=new Hall(this.people)
  crossing=new Crossing()
  bots: Player[] = []
+ pkers: Player[] = []
   engaged = -1
   bosses = sites.map((_, i) => fresh(i))
   next = 0
@@ -99,6 +100,21 @@ class Vale extends Room {
     this.setPrivate(true)
     this.world = collision()
     this.adventure.world = this.world
+    // Spawn 5 named Wilderness PK Champions patrolling z < -135
+    const pkProfiles: [string, number, number, number, number][] = [
+      ['Vex Pyre', 0, -35, -165, 0],
+      ['Krag Ironjaw', 1, 28, -195, 2],
+      ['Sylva Claw', 2, -62, -230, 1],
+      ['Talon Eye', 3, 55, -265, 1],
+      ['Lord Valen', 4, 0, -295, 2],
+    ]
+    this.pkers = pkProfiles.map(([nm, jb, px, pz, sk], idx) => {
+      const pk = makePlayer(700001 + idx, { send() {} }, nm, sk)
+      pk.stats.job = jb; pk.stats.xp = 400; pk.stats.skull = 999999
+      pk.stats.hp = bonuses(pk.stats).life
+      pk.body.x = px; pk.body.z = pz; pk.body.y = ground(px, pz)
+      return pk
+    })
     rooms++
     this.onMessage('rehearse', (c, on) => {
       const owner = this.people.get(c.sessionId)
@@ -200,7 +216,7 @@ class Vale extends Room {
       p.body.y = ground(p.body.x, p.body.z)
     }
     this.people.set(c.sessionId, p)
-    c.send('welcome', { id, roster: [...this.people.values()].map((q) => [q.id, q.name, q.skin]) })
+    c.send('welcome', { id, roster: [...[...this.people.values(), ...this.pkers].map((q) => [q.id, q.name, q.skin])] })
     this.broadcast('who', [p.id, p.name, p.skin])
   }
   async onDrop(c: Client) {
@@ -344,6 +360,32 @@ class Vale extends Room {
       b.tz = q.body.z
     }
   }
+  steerWild(p: Player, humans: Player[]): Input {
+    const idx = p.id - 700001
+    const home = { x: [-35, 28, -62, 55, 0][idx] || 0, z: [-165, -195, -230, -265, -295][idx] || -180 }
+    const prey = humans
+      .filter((h) => !h.instance && !h.stats.down && inWilderness(h.body) && dist(h.body, p.body) < 38)
+      .sort((a, b) => dist(a.body, p.body) - dist(b.body, p.body))[0]
+    if (prey) {
+      p.focus = 10000 + prey.id
+      const dx = prey.body.x - p.body.x, dz = prey.body.z - p.body.z, d = Math.max(.5, Math.hypot(dx, dz))
+      const yaw = Math.atan2(dx, -dz)
+      const melee = p.stats.job === 1 || p.stats.job === 4
+      if ((this.ticks + idx * 7) % 34 === 0) {
+        if (p.stats.job === 2 && !p.body.form && d < 14) p.action = 'catform'
+        else p.action = d < 5.5 ? 'fire' : d < 32 ? ((this.ticks % 68 === 0) ? 'frost' : 'throw') : null
+      }
+      if (d <= (melee ? 4.2 : 16)) return [this.ticks, 0, 0, yaw, false, false, false, false]
+      const nz = p.body.z + (dz / d) * 0.25
+      if (nz > WILD_Z - 12) return [this.ticks, 0, 0, yaw, false, false, false, false]
+      return [this.ticks, dx / d, dz / d, yaw, false, false, false, d > 14]
+    }
+    p.focus = -1
+    const a = this.ticks * 0.012 + idx * 1.3
+    const tx = home.x + Math.sin(a) * 10, tz = home.z + Math.cos(a) * 10
+    const dx = tx - p.body.x, dz = tz - p.body.z, d = Math.max(1, Math.hypot(dx, dz))
+    return [this.ticks, dx / d, dz / d, Math.atan2(dx, -dz), false, false, false, false]
+  }
   steerBot(p: Player, leader: Player): Input {
     const i = -p.id,
       enemy = this.engaged,
@@ -364,9 +406,10 @@ class Vale extends Room {
     this.ticks++
     const humans = [...this.people.values()]
     if (!humans.length) return
-    this.adventure.tick(humans)
+    this.adventure.pvpPool = [...humans, ...this.pkers]
+    this.adventure.tick(this.adventure.pvpPool)
  this.crossing.tick()
- const all = [...humans, ...this.bots]
+ const all = [...humans, ...this.bots, ...this.pkers]
  if(this.crossing.waiting.length&&this.crossing.bots.length<11){
    const next=this.crossing.waiting[0]
    if(!this.crossing.clock||this.crossing.tier===(next.stats.xp<900?1:2)){
@@ -378,7 +421,8 @@ class Vale extends Room {
     for (const p of all) {
       if(!p.instance&&p.sunder&&!--p.sunder)p.expose=0
       if (p.attack > 0) p.attack--
-      const i = p.id >= 800000 ? this.crossing.steer(p) : p.id < 0 ? this.steerBot(p, humans[0]) : p.queue.shift()
+      const isPk = p.id >= 700001 && p.id < 800000
+      const i = p.id >= 800000 ? this.crossing.steer(p) : isPk ? this.steerWild(p, humans) : p.id < 0 ? this.steerBot(p, humans[0]) : p.queue.shift()
       if (i) {
         p.ack = i[0]
         p.lastInput = i
@@ -387,8 +431,14 @@ class Vale extends Room {
       if (p.stats.down) {
         if (!--p.stats.down) {
           if(p.instance===-1){this.crossing.spawn(p);continue}
-          p.body = start()
-          p.instance=0;p.focus=-1;p.c.send('warp',p.body)
+          if (isPk) {
+            const idx = p.id - 700001
+            p.body = { ...start(), x: [-35, 28, -62, 55, 0][idx] || 0, z: [-165, -195, -230, -265, -295][idx] || -180 }
+            p.body.y = ground(p.body.x, p.body.z); p.stats.skull = 999999
+          } else {
+            p.body = start()
+            p.instance=0;p.focus=-1;p.c.send('warp',p.body)
+          }
           p.stats.hp = bonuses(p.stats).life
         }
       } else {

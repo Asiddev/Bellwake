@@ -481,14 +481,29 @@ export async function land(scene: T.Scene) {
     new T.PointsMaterial({ size: 0.085, color: 0xffec98, transparent: true, opacity: 0.9 }),
   )
   scene.add(motes)
+  // RuneScape-style Wilderness Obsidian Ditch & Warning Braziers along z = -120
+  const ditch = batch(scene, cube, 180, false)
+  const brazierGlow = batch(scene, rock, 60, false)
+  for (let x = -280; x <= 280; x += 14) {
+    const y = ground(x, -120)
+    ditch(x, y + 0.12, -120, 14, 0.35, 1.35, 0x1d1621)
+    if (Math.abs(x) % 28 === 0) {
+      ditch(x, y + 1.4, -120, 0.72, 2.8, 0.72, 0x2a1f2d)
+      brazierGlow(x, y + 3.05, -120, 0.44, 0.65, 0.44, 0xff3b22)
+      const cap = piece(scene, rock, glow(0xff4a26), x, y + 3.15, -120, 0.32, 0.48, 0.32)
+      cap.frustumCulled = false
+    }
+  }
   return (t: number, cam: T.Camera, p: T.Vector3, mask: number) => {
     sky(t, cam)
    const inside=p.x>1000&&p.x<1800
+   const wild=!inside&&p.x<1000&&p.z<-120
    for(const tile of tiles)tile.obj.visible=!inside&&(p.x-tile.x)**2+(p.z-tile.z)**2<455**2
    grass.visible=p.x<1000
-   light.intensity=inside?.36:2.22;fill.intensity=inside?.75:1.78
+   light.intensity=inside?.36:wild?1.55:2.22;fill.intensity=inside?.75:wild?1.2:1.78
    const fog=scene.fog as T.FogExp2
-   fog.density=inside?.029:.0056;fog.color.setHex(inside?0x181939:0xb4def2)
+   fog.density=inside?.029:wild?.0082:.0056
+   fog.color.setHex(inside?0x181939:wild?0x5e2830:0xb4def2)
     light.position.set(-42, 65, 29).add(p)
     light.target.position.copy(p)
     sails.forEach((w, i) => (w.rotation.z = t * (0.34 + 0.04 * i) + 0.51))

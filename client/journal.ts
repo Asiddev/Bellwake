@@ -1,5 +1,5 @@
 import {cost,hunts} from '../shared/guild'
-import {contested} from '../shared/arena'
+import {contested,inWilderness,wildLevel} from '../shared/arena'
 import {quartermasters,kits,outpost,items,level,slots,tiers,colors,mira,smith,plots,caves,stage,tracks,bonuses,region,dens,beasts,exit,wares,recipes,townRank} from '../shared/adventure'
 import {chests,ground,sites,dist,type Point,type Snap} from '../shared/vale'
 import {v} from './land'
@@ -8,7 +8,7 @@ const el=(id:string)=>document.getElementById(id)!
 let waypoint=-1
 export function track(id:number){waypoint=id}
 function destination(){
- return waypoint>=0?hunts[waypoint]:[mira,plots[0],smith,caves[0],caves[1]][-waypoint-2]
+ return waypoint>=0?hunts[waypoint]:[mira,plots[0],smith,caves[0],caves[1],{x:0,z:-120}][-waypoint-2]
 }
 export function route(s:Snap){
  const st=s.stats,j=stage(st,st.kills),p=s.body,c=region(p)
@@ -85,13 +85,15 @@ export function adventureHud(s:Snap,yaw:number,cam:Camera){
  el('potions').textContent=String(st.flasks)
  el('fireCD').textContent=s.cds[0]?Math.ceil(s.cds[0]/30)+'':''
  el('frostCD').textContent=s.cds[1]?Math.ceil(s.cds[1]/30)+'':''
- el('location').textContent=c?caves[c-1].name:dist(p,{x:0,z:78})<31?'Bellhaven':p.z< -160?'Frostfell':p.x>160?'Cinder Spine':p.z>170?'South Downs':p.x>50&&p.z<0?'Violet Hollow':p.x< -50?'Crownwood':'Verdant Reach'
+ el('location').textContent=c?caves[c-1].name:dist(p,{x:0,z:78})<31?'Bellhaven':inWilderness(p)?'☠ Wilderness · Lv '+wildLevel(p)+(st.skull?' · SKULLED':''):p.x>160?'Cinder Spine':p.z>170?'South Downs':p.x>50&&p.z<0?'Violet Hollow':p.x< -50?'Crownwood':'Verdant Reach'
  if(dist(p,outpost)<30)el('location').textContent='Ironwatch'
- else if(contested(p))el('location').textContent+=' · Wilds'
+ else if(!inWilderness(p)&&p.x<1000&&p.z<-102)el('location').textContent+=' · ⚠ Wilderness Ditch Ahead'
+ else if(!inWilderness(p)&&contested(p))el('location').textContent+=' · Wilds'
+ el('location').style.color=inWilderness(p)?'#ff6a5c':''
  el('huntTitle').textContent=tracks[j].name
  const detail=c&&goal.z===29?'Leave the cave':j===1?'Roaming beasts  '+st.wild+' / 2':j===7?'Find more treasure':tracks[j].detail
  if(waypoint!==-1){
-   el('huntTitle').textContent=waypoint>=0?hunts[waypoint].name:['Mira','Sunwheat farm','Tomas’s forge','Moonstone Grotto','Cinder Vault'][-waypoint-2]
+   el('huntTitle').textContent=waypoint>=0?hunts[waypoint].name:['Mira','Sunwheat farm','Tomas’s forge','Moonstone Grotto','Cinder Vault','☠ Wilderness Ditch'][-waypoint-2]
    el('task').textContent=c?'Exit the cave':'G to face · K for routes'
  }else el('task').textContent=detail
  const angle=Math.atan2(goal.x-p.x,p.z-goal.z)-yaw

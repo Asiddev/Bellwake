@@ -47,6 +47,15 @@ export function drawMap(
   ctx.fillRect(0, 0, s, s)
   ctx.drawImage(map,x(-612),z(-612),1224*unit,1224*unit)
   if(interior){ctx.fillStyle='#504363';ctx.fillRect(x(caves[interior-1].base-25),z(-31),50*unit,62*unit)}
+  else if(p.x<1000){
+   const wy=z(-120)
+   if(wy>0){
+    ctx.fillStyle='rgba(195, 36, 44, 0.24)'
+    ctx.fillRect(0,0,s,Math.min(s,wy))
+    ctx.strokeStyle='#ff483b';ctx.lineWidth=large?3:2;ctx.setLineDash([8,5])
+    ctx.beginPath();ctx.moveTo(0,wy);ctx.lineTo(s,wy);ctx.stroke();ctx.setLineDash([])
+   }
+  }
   ctx.fillStyle='#d07945'
   for(const [u,w] of houses)ctx.fillRect(x(u-3.5),z(w-3),unit*7,unit*6)
   ctx.fillStyle='#f2d765'
@@ -54,7 +63,7 @@ export function drawMap(
   for(const cv of caves){ctx.fillStyle='#352d3e';ctx.beginPath();ctx.arc(x(cv.x),z(cv.z),large?8:10,0,6.29);ctx.fill();ctx.strokeStyle='#dfbdff';ctx.lineWidth=3;ctx.stroke()}
   if(large&&!interior){
    ctx.font='bold 19px Georgia';ctx.fillStyle='#fff8da';ctx.textAlign='center';ctx.strokeStyle='#112328';ctx.lineWidth=5
-   for(const [n,u,w] of [['Bellhaven',-12,111],['Emberwatch',106,156],['Crownwood',-266,-45],['South Downs',116,315],['Frostfell',4,-235],['Cinder Spine',290,70],['Moonstone',-143,81],['Cinder Vault',174,24]] as const){ctx.strokeText(n,x(u),z(w));ctx.fillText(n,x(u),z(w))}
+   for(const [n,u,w] of [['Bellhaven',-12,111],['Emberwatch',106,156],['Crownwood',-266,-45],['South Downs',116,315],['☠ WILDERNESS (Open PvP)',4,-235],['Cinder Spine',290,70],['Moonstone',-143,81],['Cinder Vault',174,24]] as const){ctx.strokeText(n,x(u),z(w));ctx.fillText(n,x(u),z(w))}
   }
   if(large&&!interior)for(const h of hunts){ctx.strokeText('★ '+h.name,x(h.x),z(h.z)-19);ctx.fillStyle='#ffcc81';ctx.fillText('★ '+h.name,x(h.x),z(h.z)-19)}
   if(goal){ctx.lineWidth=3;ctx.strokeStyle='#ffdc6a';ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(x(p.x),z(p.z));ctx.lineTo(x(goal.x),z(goal.z));ctx.stroke();ctx.setLineDash([])}
@@ -92,9 +101,10 @@ export function drawMap(
     }
   }
   for (const q of peers) {
-    ctx.fillStyle = '#60fffd'
+    const inWild = q[3] / 100 < -120
+    ctx.fillStyle = q[12] || inWild ? '#ff5347' : '#60fffd'
     ctx.beginPath()
-    ctx.arc(x(q[1] / 100), z(q[3] / 100), 4, 0, Math.PI * 2)
+    ctx.arc(x(q[1] / 100), z(q[3] / 100), inWild ? 5.5 : 4, 0, Math.PI * 2)
     ctx.fill()
   }
   ctx.save()

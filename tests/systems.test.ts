@@ -9,7 +9,7 @@ import {points,mobHealth} from '../shared/guild.ts'
 await ready
 const flat:Physics={move(p,x,z){p.x+=x;p.z+=z},dispose(){}}
 function player(id:number){
- return {id,body:start(),stats:{...novice(),hp:100,gold:0,kills:0,mask:0,down:0,skull:0},attack:0,regen:0,team:0,cds:[0,0,0,0,0,0],focus:-1,drops:[],instance:0,boardAt:0,contributions:new Set(),queue:[],actions:[],casting:null,pet:null,name:'Rider '+id,c:{send(){}}} as unknown as Player
+ return {id,body:start(),stats:{...novice(),hp:100,gold:0,kills:0,mask:0,down:0,skull:0},attack:0,regen:0,expose:0,sunder:0,team:0,cds:[0,0,0,0,0,0],focus:-1,drops:[],instance:0,boardAt:0,contributions:new Set(),queue:[],actions:[],casting:null,pet:null,name:'Rider '+id,c:{send(){}}} as unknown as Player
 }
 function simulation(){
  const a=player(1),b=player(2),c=player(3)
@@ -41,7 +41,7 @@ test('cast interrupted by movement, low and epic mount speed, damage dismounts',
    assert.equal(b.riding,id)
    move(b,[1,0,-1,0,false,false,false,false],flat)
    assert.equal(b.vz,id===1?-12:-15)
-   hurt(a,5);assert.equal(b.riding,0)
+   hurt(a,40);assert.equal(b.riding,0)
  }
 })
 test('Warrior Charge resolves in melee, spends rage, stacks Sunder, boosts allies',()=>{
@@ -79,7 +79,7 @@ test('daily claim is single use, talent spending is bounded and repair costs gol
  training(a,'daily',2);training(a,'daily',2)
  assert.equal(a.stats.gold,85);assert.equal(points(a.stats),1)
  training(a,'learn',1);training(a,'learn',1);assert.equal(a.stats.talents[1],1)
- hurt(a,4);a.body.x=smith.x;a.body.z=smith.z;training(a,'repair',0)
+ hurt(a,40);a.body.x=smith.x;a.body.z=smith.z;training(a,'repair',0)
  assert.equal(a.stats.condition,100);assert.equal(a.stats.gold,84)
 })
 test('open guilds and private sales enforce recipient, balance and one settlement',()=>{
@@ -129,4 +129,40 @@ test('Mage cast time + flying projectile, Ice Barrier, Druid forms, Hunter pet t
  // Paladin Divine Shield immunity
  a.attack=0;a.cds.fill(0);a.stats.job=4;world.hit(a,'divine',bosses);assert.ok(a.body.divine>0)
  const pHp=a.stats.hp;hurt(a,50,'phys');assert.equal(a.stats.hp,pHp)
+})
+test('Wilderness PvP border blocks safe-zone PvP and allows Wilderness targeting, skull, and bounty',t=>{
+ const {a,b,world,bosses}=simulation()
+ world.pvpPool=[a,b]
+ a.body.x=0;a.body.z=-100;b.body.x=0;b.body.z=-105;b.body.yaw=Math.PI
+ t.mock.method(Math,'random',()=>.99)
+ b.focus=10000+a.id;b.stats.job=1
+ // Safe zone south of z=-120: cannot PvP
+ world.hit(b,'strike',bosses)
+ assert.equal(a.stats.hp,100)
+ assert.equal(b.stats.skull,0)
+ // Cross Wilderness Ditch north of z=-120: open PvP, skull, damage
+ a.body.z=-140;b.body.z=-144;b.body.y=ground(0,-144);a.body.y=ground(0,-140)
+ world.hit(b,'strike',bosses)
+ assert.ok(a.stats.hp<100)
+ assert.ok(b.stats.skull>0)
+ b.attack=0;a.stats.hp=1;a.stats.skull=2
+ world.hit(b,'strike',bosses)
+ assert.equal(b.stats.gold,150);assert.equal(a.stats.skull,0)
+ b.attack=0;world.hit(b,'strike',bosses);assert.equal(b.stats.gold,150)
+})
+test('Wilderness projectiles cannot hit across the border, after logout, or after joining a party',()=>{
+ for(const event of ['border','party','leave']){
+  const {a,b,world,bosses}=simulation()
+  world.pvpPool=[a,b]
+  a.body.z=-125;b.body.z=-135;b.body.yaw=Math.PI
+  b.focus=10000+a.id
+  world.hit(b,'throw',bosses)
+  assert.equal(world.shots.length,1)
+  if(event==='party')a.team=b.team=4
+  if(event==='border')a.body.z=-119
+  if(event==='leave')world.pvpPool=[a]
+  for(let i=0;i<20;i++)world.tick(world.pvpPool)
+  assert.equal(a.stats.hp,100)
+  assert.equal(b.stats.skull,0)
+ }
 })

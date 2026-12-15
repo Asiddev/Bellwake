@@ -1,4 +1,5 @@
 import {chests,dist,ground,target,start,sites,HZ,DT,clamp,type Action,type Point,type Boss,type Shot,type PetSnap,type GroundFx,type Physics} from '../shared/vale.ts'
+import {inWilderness} from '../shared/arena.ts'
 import {quartermasters,kits,bonuses,mira,smith,caves,region,exit,plots,items,pools,dens,beasts,wares,recipes,stage,townRank,type Mob,type Member,type Stores} from '../shared/adventure.ts'
 import {hurt,training,rollover} from './hall.ts'
 import {classes,mobHealth,hunts,spellbook,druidCatSpells,druidBearSpells} from '../shared/guild.ts'
@@ -34,6 +35,7 @@ export class Adventure {
  stores:Stores={grain:0,ore:0,core:0,repute:0,fields:plots.map(()=>0)}
  mobs=dens.map((_,i)=>creature(i)).filter(m=>!region(m))
  bosses:Boss[]=[]
+ pvpPool:Player[]=[]
  shots:ServerShot[]=[]
  burns:BurnDot[]=[]
  zones:GroundZone[]=[]
@@ -230,7 +232,8 @@ export class Adventure {
    }
    for(const m of this.mobs)if(m.hp&&m.instance===p.instance&&m.kind!==10+p.stats.side)consider(m,m.i+2,2.1)
    for(let i=0;i<sites.length;i++)if(this.bosses[i]?.hp)consider({x:this.bosses[i].x,z:this.bosses[i].z},i,sites[i].r+1)
-   if(!point)return tell(p,'Face a living enemy 8–28 m away')
+   if(inWilderness(b))for(const q of this.pvpPool)if(q!==p&&!q.stats.down&&(!p.team||q.team!==p.team)&&inWilderness(q.body))consider(q.body,10000+q.id,2.0)
+   if(!point)return tell(p,'Face a living enemy 8–25 m away')
    b.tx=b.x+(point.x-b.x)*(1-r/best);b.tz=b.z+(point.z-b.z)*(1-r/best)
    b.cast=b.castTotal=b.riding=0;b.castAct='';p.casting=null;b.rush=Math.ceil((best-r)/44*HZ)+1
    p.cds[2]=HZ*10;p.stats.rage=Math.min(100,p.stats.rage+30)
@@ -238,7 +241,64 @@ export class Adventure {
    if(p.focus>=2&&p.focus<10000){
     const m=this.mobs.find(q=>q.i+2===p.focus&&q.instance===p.instance&&q.hp>0)
     if(m)m.cold=Math.max(m.cold,Math.round(HZ*1.5))
+   }else if(p.focus>=10000&&inWilderness(b)){
+    const q=this.pvpPool.find(v=>10000+v.id===p.focus&&!v.stats.down&&inWilderness(v.body))
+    if(q&&this.canFight(p,q)&&!q.body.divine&&!q.body.dash){q.body.stun=Math.max(q.body.stun,Math.round(HZ*1.5));if(!q.stats.skull)p.stats.skull=HZ*90}
    }
+ }
+ // Recheck eligibility on impact. A projectile can outlive the party, border or session.
+ private canFight(p:Player,q:Player){
+  return p!==q&&!p.instance&&!q.instance&&!p.stats.down&&!q.stats.down&&(!p.team||p.team!==q.team)
+   &&inWilderness(p.body)&&inWilderness(q.body)&&this.pvpPool.includes(p)&&this.pvpPool.includes(q)
+ }
+ private findPvpTarget(p:Player,maxRange:number,arcCos=.25){
+  if(p.instance||!inWilderness(p.body))return undefined
+  const b=p.body,dx=Math.sin(b.yaw),dz=-Math.cos(b.yaw)
+  if(p.focus>=10000){
+   return this.pvpPool.find(v=>10000+v.id===p.focus&&this.canFight(p,v)&&dist(b,v.body)<=maxRange)
+  }
+  let best:Player|undefined,score=Infinity
+  for(const q of this.pvpPool){
+   if(!this.canFight(p,q))continue
+   const d=dist(b,q.body);if(d>maxRange)continue
+   const dot=((q.body.x-b.x)*dx+(q.body.z-b.z)*dz)/Math.max(d,.01)
+   if(d<2.4||dot>arcCos){const val=d+(1-dot)*8;if(val<score){score=val;best=q}}
+  }
+  return best
+ }
+ private hitPlayer(attacker:Player,victim:Player,raw:number,sunder:boolean,allowCrit:boolean,a:Action,chill:boolean,burn:number,isExecute=false,stunTicks=0,rootTicks=0,knock=0){
+  if(!this.canFight(attacker,victim)||victim.body.divine||victim.body.dash)return {dmg:0,crit:false}
+  const attrs=bonuses(attacker.stats,attacker.body.form),def=bonuses(victim.stats,victim.body.form)
+  let mult=(1-def.mitigation)*(1+victim.expose*.05)*.28
+  if(isExecute&&victim.stats.hp<=def.life*.35)mult*=2.2
+  const crit=allowCrit&&Math.random()<attrs.critChance
+  if(crit)mult*=1.65
+  const dmg=Math.max(1,Math.round(raw*mult))
+  const kind=(attacker.stats.job===0||attacker.stats.job===4||(attacker.stats.job===2&&!attacker.body.form))?'spell':'phys'
+  const hp=victim.stats.hp
+  hurt(victim,dmg,kind)
+  if(hp===victim.stats.hp)return {dmg:0,crit:false}
+  if(sunder){victim.expose=Math.min(5,victim.expose+1);victim.sunder=HZ*12}
+  if(!victim.stats.skull)attacker.stats.skull=HZ*90
+  if(chill)victim.body.slow=Math.max(victim.body.slow,HZ*3)
+  if(stunTicks>0)victim.body.stun=Math.max(victim.body.stun,stunTicks)
+  if(rootTicks>0)victim.body.root=Math.max(victim.body.root,rootTicks)
+  if(knock>0){
+   const d=Math.max(.5,dist(attacker.body,victim.body))
+   victim.body.kx=(victim.body.x-attacker.body.x)/d*knock*2.2
+   victim.body.kz=(victim.body.z-attacker.body.z)/d*knock*2.2
+  }
+  if(burn>0&&!victim.stats.down)this.burns.push({targetKind:'player',targetId:victim.id,ticks:3,dmg:Math.max(1,Math.round(burn*.28)),caster:attacker})
+  this.pvpBounty(attacker,victim)
+  return {dmg:hp-victim.stats.hp,crit}
+ }
+ private pvpBounty(attacker:Player,victim:Player){
+  if(victim.stats.down){
+   const bounty=victim.stats.skull?150:75
+   attacker.stats.gold+=bounty;attacker.stats.xp+=90
+   attacker.c.send('reward',{source:'☠ Wilderness PK · '+victim.name,share:bounty,xp:90,id:-1,detail:'PvP Bounty claimed!',split:1})
+   victim.stats.skull=0
+  }
  }
  private slotFor(p:Player,a:Action){
   const list=p.stats.job===2?(p.body.form===1?druidCatSpells:p.body.form===2?druidBearSpells:spellbook[2]):(spellbook[p.stats.job]||[])
@@ -456,6 +516,10 @@ export class Adventure {
     const res=this.hitBoss(p,i,bosses,dmg,false,true,0)
     p.c.send('hit',[i,res.dmg,a,null,res.crit?1:0])
    }
+   if(inWilderness(b))for(const q of this.pvpPool)if(q!==p&&!q.stats.down&&(!p.team||q.team!==p.team)&&inWilderness(q.body)&&dist(b,q.body)<=10){
+    const res=this.hitPlayer(p,q,dmg,false,true,a,true,0,false,0,HZ*3.5)
+    p.c.send('hit',[-1,res.dmg,a,[q.body.x,q.body.z],res.crit?1:0])
+   }
    return
   }
   const support=war&&a==='frost'
@@ -475,15 +539,18 @@ export class Adventure {
   if(sp&&sp.costType==='rage'&&s.rage<sp.cost)return tell(p,'Need '+sp.cost+' rage')
   const maxRange=sp?sp.range:(a==='strike'?attrs.meleeRange:hun?38:32)
   const arcCos=whirlwind?-2:melee?0.05:0.25
-  const {j,locked,inRange}=this.findTargets(p,a,bosses,maxRange,arcCos)
-  if(!whirlwind&&!locked&&j<0){
+  const pvpVictim=p.focus>=10000?this.findPvpTarget(p,maxRange,arcCos):undefined
+  const {j,locked,inRange}=pvpVictim?{j:-1,locked:undefined,inRange:[]}:this.findTargets(p,a,bosses,maxRange,arcCos)
+  const wildFallback=!pvpVictim&&!locked&&j<0&&p.focus<0?this.findPvpTarget(p,maxRange,arcCos):undefined
+  const rival=pvpVictim||wildFallback
+  if(!whirlwind&&!locked&&j<0&&!rival){
    if(sp||a==='strike')tell(p,melee?'Move into melee range ('+maxRange.toFixed(1)+' m)':'Face a target in range')
    return
   }
-  if(whirlwind&&!inRange.length&&j<0)return tell(p,'No enemies within cleave reach')
+  if(whirlwind&&!inRange.length&&j<0&&!rival)return tell(p,'No enemies within cleave reach')
   if(!fromCast&&sp&&sp.cast>0){
    const castTicks=Math.max(4,Math.round(sp.cast*HZ*(1-attrs.haste)))
-   const targetId=j>=0?j:locked?locked.i+2:-1
+   const targetId=rival?10000+rival.id:j>=0?j:locked?locked.i+2:-1
    b.riding=0;b.cast=castTicks;b.castTotal=castTicks;b.castAct=sp.name;b.summon=0
    p.casting={action:a,focus:targetId,total:castTicks,left:castTicks,moveCast:!!sp.moveCast}
    p.c.send('cast',[sp.name,castTicks,sp.color])
@@ -499,15 +566,15 @@ export class Adventure {
   p.throwAt=a==='throw'?j:-1
   if((war||(dru&&b.form===2))&&(a==='strike'||a==='throw'||(dru&&b.form===2&&a==='fire')))s.rage=Math.min(100,s.rage+15)
   if(pal&&a==='fire'){const before=s.hp;s.hp=Math.min(attrs.life,s.hp+4);p.c.send('heal',s.hp-before)}
-  if(hun&&(locked||j>=0)&&p.pet){
-   p.pet.targetKind=j>=0?'boss':'mob';p.pet.targetId=j>=0?j:locked!.i
+  if(hun&&(locked||j>=0||rival)&&p.pet){
+   p.pet.targetKind=rival?'player':j>=0?'boss':'mob';p.pet.targetId=rival?rival.id:j>=0?j:locked!.i
   }
   const useSpellPower=!war&&!hun&&!(dru&&b.form>0)&&a!=='throw'
   const power=p.id>0?(useSpellPower?attrs.spell:attrs.physical)+(townRank(this.stores)-1)*2:0
   const baseDmg=sp?sp.base:(a==='strike'?40:36)
   let raw=(baseDmg+power)*(s.condition?1:.75)
   if(hun&&a==='fire'){
-   const td=j>=0?dist(b,bosses[j]):locked?dist(b,locked):0
+   const td=rival?dist(b,rival.body):j>=0?dist(b,bosses[j]):locked?dist(b,locked):0
    raw*=1+clamp((td-12)/34,0,0.45)
   }
   const allowCrit=!(a==='throw'&&s.xp===0&&attrs.power===0)
@@ -521,14 +588,18 @@ export class Adventure {
     const res=this.hitBoss(p,i,bosses,raw,false,true,0)
     p.c.send('hit',[i,res.dmg,a,null,res.crit?1:0])
    }
+   if(inWilderness(b))for(const q of this.pvpPool)if(q!==p&&!q.stats.down&&(!p.team||q.team!==p.team)&&inWilderness(q.body)&&dist(b,q.body)<=maxRange){
+    const res=this.hitPlayer(p,q,raw,false,true,a,false,0)
+    p.c.send('hit',[-1,res.dmg,a,[q.body.x,q.body.z],res.crit?1:0])
+   }
    return
   }
   const isProjectile=!melee&&!whirlwind
-  if(isProjectile&&(fromCast||a==='fire'||a==='frost'||a==='pyro'||(a==='throw'&&(hun||dru||pal))||a==='hoj')){
-   const tKind:'boss'|'mob'=j>=0?'boss':'mob'
-   const tId=j>=0?j:locked!.i
-   const tx=j>=0?bosses[j].x:locked!.x,tz=j>=0?bosses[j].z:locked!.z
-   const ty=ground(tx,tz)+(j>=0?(j?7.6:9.6):1.4)
+  if(isProjectile&&(fromCast||a==='fire'||a==='frost'||a==='pyro'||(a==='throw'&&(hun||dru||pal))||a==='hoj'||rival)){
+   const tKind:'boss'|'mob'|'player'=rival?'player':j>=0?'boss':'mob'
+   const tId=rival?rival.id:j>=0?j:locked!.i
+   const tx=rival?rival.body.x:j>=0?bosses[j].x:locked!.x,tz=rival?rival.body.z:j>=0?bosses[j].z:locked!.z
+   const ty=rival?rival.body.y+1.2:ground(tx,tz)+(j>=0?(j?7.6:9.6):1.4)
    const kind=a==='fire'?(dru?4:hun?0:1):a==='frost'?2:a==='pyro'?3:4
    const colHex=parseInt((sp?.color||'#ffe686').slice(1),16)
    this.shots.push({
@@ -537,11 +608,16 @@ export class Adventure {
     targetKind:tKind,targetId:tId,dmg:raw,
     aoe:(job===0&&a==='frost')?8:a==='pyro'?9:0,
     crit:allowCrit,
-    chill:(job===0&&a==='fire')||(hun&&a==='frost')||(pal&&a==='frost')||(a==='hoj'),
+    chill:(job===0&&a==='fire')||(hun&&a==='frost')||(pal&&a==='frost'),
     burn:((job===0&&(a==='frost'||a==='pyro'))||(dru&&a==='frost'))?Math.round(raw*.2):0,
     knock:a==='pyro'?7:0,sunder:false,action:a
    })
    return j>=0?j:undefined
+  }
+  if(rival){
+   const res=this.hitPlayer(p,rival,raw,sunder,allowCrit,a,false,0,execute)
+   p.c.send('hit',[-1,res.dmg,a,[rival.body.x,rival.body.z],res.crit?1:0])
+   return
   }
   if(a==='strike'&&war){
    const hitList=inRange.slice(0,3)
@@ -586,14 +662,20 @@ export class Adventure {
      p.body.cast=p.casting.left
     }
    }
+   if(p.stats.skull>0)p.stats.skull--
    if(p.body.shield>0&&this.time%HZ===0&&p.stats.job!==0)p.body.shield=0
    if(p.body.divine>0)p.body.divine--
    if(p.pet){
     const pet=p.pet
     if(pet.cd>0)pet.cd--
     let tgt:{x:number,z:number,hp:number}|undefined
+    let pvpTgt:Player|undefined
     if(pet.targetKind==='boss'){const b=this.bosses[pet.targetId];if(b&&b.hp)tgt=b}
     else if(pet.targetKind==='mob'){const m=this.mobs.find(q=>q.i===pet.targetId&&q.instance===p.instance&&q.hp>0);if(m)tgt=m}
+    else if(pet.targetKind==='player'){
+     pvpTgt=this.pvpPool.find(q=>q.id===pet.targetId&&!q.stats.down&&inWilderness(q.body))
+     if(pvpTgt)tgt={x:pvpTgt.body.x,z:pvpTgt.body.z,hp:pvpTgt.stats.hp}
+    }
     const goal=tgt||{x:p.body.x-Math.cos(p.body.yaw)*2.1,z:p.body.z-Math.sin(p.body.yaw)*2.1}
     const dx=goal.x-pet.x,dz=goal.z-pet.z,d=Math.hypot(dx,dz)
     if(d>24&&!tgt){pet.x=goal.x;pet.z=goal.z}
@@ -612,6 +694,9 @@ export class Adventure {
       const m=tgt as typeof this.mobs[number]
       const r=this.hitMob(p,m,pdmg,false,true,false,0)
       p.c.send('hit',[-1,r.dmg,'strike',[m.x,m.z],r.crit?1:0])
+     }else if(pvpTgt){
+      const r=this.hitPlayer(p,pvpTgt,pdmg,false,true,'strike',false,0)
+      p.c.send('hit',[-1,r.dmg,'strike',[pvpTgt.body.x,pvpTgt.body.z],r.crit?1:0])
      }
     }
    }
@@ -630,6 +715,10 @@ export class Adventure {
      const r=this.hitBoss(z.owner,j,this.bosses,z.dmg,false,true,0)
      z.owner.c.send('hit',[j,r.dmg,'fire',null,r.crit?1:0])
     }
+    if(inWilderness(z))for(const q of this.pvpPool)if(q!==z.owner&&!q.stats.down&&(!z.owner.team||q.team!==z.owner.team)&&inWilderness(q.body)&&dist(q.body,z)<=z.r){
+     const r=this.hitPlayer(z.owner,q,z.dmg,false,true,'consecrate',false,0)
+     z.owner.c.send('hit',[-1,r.dmg,'fire',[q.body.x,q.body.z],r.crit?1:0])
+    }
    }
    if(z.ticks<=0)this.zones.splice(i,1)
   }
@@ -645,7 +734,7 @@ export class Adventure {
     if(!m||!m.hp)alive=false
     else{sh.tx=m.x;sh.tz=m.z;sh.ty=ground(m.x,m.z)+1.35}
    }else if(sh.targetKind==='player'){
-    const tp=[...this.people.values()].find(q=>q.id===sh.targetId&&!q.stats.down)
+    const tp=this.pvpPool.find(q=>q.id===sh.targetId&&!q.stats.down)||[...this.people.values()].find(q=>q.id===sh.targetId&&!q.stats.down)
     if(!tp)alive=false
     else{sh.tx=tp.body.x;sh.tz=tp.body.z;sh.ty=tp.body.y+1.2}
    }
@@ -676,6 +765,15 @@ export class Adventure {
       dot.caster.c.send('hit',[-1,dot.dmg,'fire',[m.x,m.z],2])
       this.rewardMobKill(m)
      }else dot.ticks=0
+    }else if(dot.targetKind==='player'){
+     const tp=this.pvpPool.find(q=>q.id===dot.targetId&&!q.stats.down&&inWilderness(q.body))
+     if(tp&&this.canFight(dot.caster,tp)){
+      const hp=tp.stats.hp
+      hurt(tp,dot.dmg,'spell')
+      this.pvpBounty(dot.caster,tp)
+      dot.caster.c.send('hit',[-1,hp-tp.stats.hp,'fire',[tp.body.x,tp.body.z],2])
+     }
+     else dot.ticks=0
     }
     if(dot.ticks<=0)this.burns.splice(i,1)
    }
@@ -714,8 +812,11 @@ export class Adventure {
  private detonateShot(sh:ServerShot){
   const p=sh.caster
   if(sh.targetKind==='player'){
-   const tp=[...this.people.values()].find(q=>q.id===sh.targetId&&!q.stats.down)
-   if(tp&&sh.dmg>0)hurt(tp,sh.dmg)
+   const tp=this.pvpPool.find(q=>q.id===sh.targetId&&!q.stats.down)||[...this.people.values()].find(q=>q.id===sh.targetId&&!q.stats.down)
+   if(!tp)return
+   if(sh.kind===5){if(sh.dmg>0)hurt(tp,sh.dmg,'spell');return}
+   const res=this.hitPlayer(p,tp,sh.dmg,sh.sunder,sh.crit,sh.action,sh.chill,sh.burn,false,sh.action==='hoj'?HZ*2.5:0,0,sh.knock)
+   p.c.send('hit',[-1,res.dmg,sh.action,[tp.body.x,tp.body.z],res.crit?1:0])
    return
   }
   if(sh.targetKind==='boss'){
